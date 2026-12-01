@@ -1,7 +1,8 @@
 // NIGHT CITY OS — the watch face screen.
 //
-// Phase 2: the full layout with LIVE readings from the watch.
+// The full layout with LIVE readings from the watch.
 // Any reading the watch can't give us right now is shown as "--" instead of crashing.
+// When you raise your wrist, the face plays a short "glitch" (see GLITCH below).
 //
 // Two modes:
 //   * Raised wrist (high power): the full design below.
@@ -15,9 +16,11 @@ import Toybox.Activity;
 import Toybox.ActivityMonitor;
 import Toybox.Graphics;
 import Toybox.Lang;
+import Toybox.Math;
 import Toybox.System;
 import Toybox.Time;
 import Toybox.Time.Gregorian;
+import Toybox.Timer;
 import Toybox.WatchUi;
 
 // ---------------------------------------------------------------------------
@@ -32,6 +35,7 @@ const COLOR_MUTED    = 0x8A93A6; // quiet text
 const COLOR_SKYLINE  = 0x2A0F33; // city silhouette
 const COLOR_TRACK    = 0x2A1030; // empty part of the step ring
 const COLOR_SCANLINE = 0x0D0E16; // faint horizontal lines
+const COLOR_SCAN_HOT = 0x22253A; // scanlines during a glitch flicker
 const COLOR_AOD_TIME = 0x1FA9BD; // always-on time: a dimmer cyan
 const COLOR_AOD_TEXT = 0x4A5263; // always-on battery text: very dim grey
 
@@ -57,6 +61,25 @@ const Y_AOD_TIME     = 196;
 const Y_AOD_PWR      = 250;
 const AOD_SHIFT_STEP = 4;   // pixels per nudge; time wanders up to 8 px from centre
 
+// ---------------------------------------------------------------------------
+// GLITCH — the short shake when you raise your wrist.
+// ---------------------------------------------------------------------------
+const GLITCH_OFF     = 0;
+const GLITCH_SECONDS = 1;  // option B: rides the watch's normal once-a-second redraw (3 frames)
+const GLITCH_BURST   = 2;  // option A: a timer redraws ~12 times a second for 2.4 s
+const GLITCH_MODE    = GLITCH_BURST;
+
+const GLITCH_BURST_MS      = 80;  // time between burst frames
+const GLITCH_BURST_FRAMES  = 30;  // 30 x 80 ms = 2.4 s
+const GLITCH_SECOND_FRAMES = 3;   // option B: 3 once-a-second frames
+const GLITCH_MAX_JITTER    = 8;   // most the time can jump sideways, in pixels
+const GLITCH_MAX_SPLIT     = 10;  // most extra spread of the magenta/teal copies
+
+// PREVIEW ONLY: replay the glitch every few seconds so it can be watched in the
+// simulator without lowering and raising the wrist. Must be false on the real watch.
+const GLITCH_PREVIEW_REPEAT = false;
+const GLITCH_PREVIEW_EVERY_MS = 5000;
+
 
 class NightCityView extends WatchUi.WatchFace {
     // The custom fonts, loaded once when the face starts.
@@ -72,8 +95,24 @@ class NightCityView extends WatchUi.WatchFace {
     // True while the wrist is down and the watch is in always-on (low power) mode.
     private var _sleeping as Boolean = false;
 
+    // Glitch state: how many frames are left, out of how many, and the burst timer.
+    private var _glitchLeft  as Number = 0;
+    private var _glitchTotal as Number = 1;
+    private var _glitchStartedAt as Number = 0;
+    private var _glitchTimer as Timer.Timer? = null;
+
     function initialize() {
         WatchFace.initialize();
+        Math.srand(System.getTimer());
+    }
+
+    // The face has just appeared (e.g. coming back from another screen): glitch.
+    function onShow() as Void {
+        startGlitch();
+    }
+
+    function onHide() as Void {
+        stopGlitch();
     }
 
     // Runs once before the first drawing: load the custom fonts from the app's resources.
@@ -87,12 +126,59 @@ class NightCityView extends WatchUi.WatchFace {
     // The watch calls these when you lower / raise your wrist.
     function onEnterSleep() as Void {
         _sleeping = true;
+        stopGlitch(); // no animation is allowed in always-on mode
         WatchUi.requestUpdate();
     }
 
     function onExitSleep() as Void {
         _sleeping = false;
+        startGlitch();
         WatchUi.requestUpdate();
+    }
+
+    // Begin a glitch. In burst mode a timer asks for a redraw every 80 ms;
+    // in seconds mode we just mark the next 3 normal redraws as glitchy.
+    function startGlitch() as Void {
+        if (GLITCH_MODE == GLITCH_OFF) {
+            return;
+        }
+        _glitchStartedAt = System.getTimer();
+        _glitchTotal = (GLITCH_MODE == GLITCH_BURST) ? GLITCH_BURST_FRAMES : GLITCH_SECOND_FRAMES;
+        _glitchLeft = _glitchTotal;
+        if (GLITCH_MODE == GLITCH_BURST) {
+            if (_glitchTimer == null) {
+                _glitchTimer = new Timer.Timer();
+            }
+            _glitchTimer.stop();
+            _glitchTimer.start(method(:onGlitchTick), GLITCH_BURST_MS, true);
+        }
+        WatchUi.requestUpdate();
+    }
+
+    // One burst frame has passed.
+    function onGlitchTick() as Void {
+        _glitchLeft -= 1;
+        if (_glitchLeft <= 0) {
+            stopGlitch();
+        }
+        WatchUi.requestUpdate();
+    }
+
+    function stopGlitch() as Void {
+        _glitchLeft = 0;
+        if (_glitchTimer != null) {
+            _glitchTimer.stop();
+        }
+    }
+
+    // How strong the glitch is right now: 1.0 at the start, fading to 0.0.
+    function glitchStrength() as Float {
+        return (_glitchLeft <= 0) ? 0.0 : _glitchLeft.toFloat() / _glitchTotal;
+    }
+
+    // A random whole number from 0 up to (but not including) n.
+    function rnd(n as Number) as Number {
+        return (n <= 0) ? 0 : Math.rand() % n;
     }
 
     // Called every time the watch wants a fresh picture.
@@ -107,11 +193,18 @@ class NightCityView extends WatchUi.WatchFace {
             return;
         }
 
+        // Preview only: start a new glitch every few seconds.
+        if (GLITCH_PREVIEW_REPEAT && _glitchLeft <= 0
+                && System.getTimer() - _glitchStartedAt > GLITCH_PREVIEW_EVERY_MS) {
+            startGlitch();
+        }
+        var g = glitchStrength();
+
         // Wipe the screen to the background colour.
         dc.setColor(COLOR_BG, COLOR_BG);
         dc.clear();
 
-        drawScanlines(dc, w, h);
+        drawScanlines(dc, w, h, g);
         drawSkyline(dc, w, h);
         // Read everything from the watch once per redraw. Any of these can be null.
         var steps = null;
@@ -128,10 +221,15 @@ class NightCityView extends WatchUi.WatchFace {
         drawStepRing(dc, cx, cy, steps, goal);
         drawSpacedText(dc, cx, Y_HEADER, _fontSmall, "NIGHT CITY OS // 265", 1, COLOR_MAGENTA);
         drawDate(dc, cx);
-        drawTime(dc, cx);
+        drawTime(dc, cx, g);
         drawHeartLine(dc, cx);
         drawStats(dc, cx, bpm, battery, messages);
         drawSteps(dc, cx, steps, goal);
+
+        // Seconds mode: each normal once-a-second redraw uses up one glitch frame.
+        if (GLITCH_MODE == GLITCH_SECONDS && _glitchLeft > 0) {
+            _glitchLeft -= 1;
+        }
     }
 
     // ALWAYS-ON VIEW. Pure black, thin dim time, tiny battery. Nothing else.
@@ -192,10 +290,17 @@ class NightCityView extends WatchUi.WatchFace {
     }
 
     // Faint horizontal lines every few pixels, like an old monitor.
-    function drawScanlines(dc as Graphics.Dc, w as Number, h as Number) as Void {
+    // During a glitch they sometimes flicker brighter and slip down a couple of pixels.
+    function drawScanlines(dc as Graphics.Dc, w as Number, h as Number, g as Float) as Void {
+        var color = COLOR_SCANLINE;
+        var start = 0;
+        if (g > 0.0 && rnd(3) == 0) {
+            color = COLOR_SCAN_HOT;
+            start = 2;
+        }
         dc.setPenWidth(1);
-        dc.setColor(COLOR_SCANLINE, Graphics.COLOR_TRANSPARENT);
-        for (var y = 0; y < h; y += SCANLINE_GAP) {
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        for (var y = start; y < h; y += SCANLINE_GAP) {
             dc.drawLine(0, y, w, y);
         }
     }
@@ -284,17 +389,39 @@ class NightCityView extends WatchUi.WatchFace {
 
     // The big time with a fake "chromatic glitch": a magenta copy nudged left,
     // a teal copy nudged right, then the real cyan time on top.
-    function drawTime(dc as Graphics.Dc, cx as Number) as Void {
+    // While glitching (g > 0) the whole time jumps sideways at random, the colour
+    // copies spread further apart, and thin "tear" lines flash across the digits.
+    // Everything shrinks back to normal as g fades to 0.
+    function drawTime(dc as Graphics.Dc, cx as Number, g as Float) as Void {
         var text = timeString();
         var font = _fontTime;
         var just = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
 
+        var x = cx;
+        var split = GLITCH_SHIFT;
+        var tearCount = 0;
+        if (g > 0.0) {
+            var jitter = (GLITCH_MAX_JITTER * g).toNumber();
+            x += rnd(jitter * 2 + 1) - jitter;
+            split += rnd((GLITCH_MAX_SPLIT * g).toNumber() + 1);
+            tearCount = rnd(3);
+        }
+
         dc.setColor(COLOR_MAGENTA, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx - GLITCH_SHIFT, Y_TIME, font, text, just);
+        dc.drawText(x - split, Y_TIME, font, text, just);
         dc.setColor(COLOR_TEAL, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx + GLITCH_SHIFT, Y_TIME, font, text, just);
+        dc.drawText(x + split, Y_TIME, font, text, just);
         dc.setColor(COLOR_CYAN, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, Y_TIME, font, text, just);
+        dc.drawText(x, Y_TIME, font, text, just);
+
+        // Tear lines: short bright bars across the digits, placed at random.
+        for (var i = 0; i < tearCount; i++) {
+            var barY = Y_TIME - 40 + rnd(80);
+            var barW = 40 + rnd(140);
+            var barX = cx - 160 + rnd(320 - barW);
+            dc.setColor((rnd(2) == 0) ? COLOR_MAGENTA : COLOR_CYAN, Graphics.COLOR_TRANSPARENT);
+            dc.fillRectangle(barX, barY, barW, 2 + rnd(2));
+        }
     }
 
     // A thin terminal-style heart line with one heartbeat spike. Decoration only.
@@ -364,3 +491,4 @@ class NightCityView extends WatchUi.WatchFace {
         return out;
     }
 }
+
