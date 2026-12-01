@@ -44,16 +44,20 @@ const COLOR_AOD_TEXT = 0x4A5263; // always-on battery text: very dim grey
 // ---------------------------------------------------------------------------
 // LAYOUT — positions in pixels on the 416 x 416 screen.
 // ---------------------------------------------------------------------------
-// DAY DIAL: a glowing neon gauge around the edge showing how much of your waking
-// day is LEFT. 12 o'clock is when you woke up; going clockwise round to 12 o'clock
-// again is bedtime. The bars still ahead of the white "needle" (now) are lit, so the
-// lit part drains as the day goes by. Colours run teal (morning) -> electric blue ->
-// magenta (last hours before bed). A slightly longer bar marks every waking hour.
+// DAY RING: a glowing neon 24-hour dial around the edge. One full circle is one
+// whole day: NOON at the top, MIDNIGHT at the bottom, 6 AM on the left, 6 PM on the
+// right (like the sun's path). Your night (bedtime -> wake-up) is a fixed block of dim
+// indigo bars. Your waking hours use the neon colours: teal after waking -> electric
+// blue -> magenta toward bedtime. The white "needle" is the current time; waking time
+// already behind it goes dim, so the lit stretch from the needle to bedtime is exactly
+// the time you have left. Every hour has a slightly longer bar; 12/6/12/6 are longer still.
 // Wake and bed times come from the sleep schedule set in Garmin Connect.
-const RING_BARS        = 120;  // one bar every 3 degrees
+const RING_BARS        = 120;  // one bar every 3 degrees = 12 minutes of the day
+const RING_BAR_SEC     = 720;  // seconds of the day each bar covers
 const RING_BAR_OUT     = 203;  // outer end of every bar (distance from centre)
 const RING_BAR_IN      = 192;  // inner end of a normal bar
-const RING_HOUR_IN     = 185;  // inner end of an hour-mark bar
+const RING_HOUR_IN     = 186;  // inner end of an hour-mark bar
+const RING_QUARTER_IN  = 181;  // inner end of the noon / 6 PM / midnight / 6 AM bars
 const RING_BAR_SLANT   = 1.6;  // degrees each bar leans, for the slanted dashboard look
 const RING_BAR_WIDTH   = 5;
 const RING_GLOW_WIDTH  = 11;   // halo drawn behind each lit bar
@@ -64,6 +68,7 @@ const COLOR_RING_START = 0x19F5C2; // teal
 const COLOR_RING_MID   = 0x2B8CFF; // electric blue
 const COLOR_RING_END   = 0xFF2BD6; // magenta
 const COLOR_RING_RIM   = 0x0F3554; // dim blue edge glow
+const COLOR_NIGHT      = 0x1B2150; // your sleep window: dim indigo
 const COLOR_NEEDLE     = 0xF2F7FF; // white-hot needle
 const COLOR_NEEDLE_GLOW = 0x7A1466; // pink halo around the needle
 const Y_HEADER     = 72;
@@ -148,35 +153,39 @@ class NightCityView extends WatchUi.WatchFace {
     private var _secPast as Number = 0;       // seconds since bedtime (just past bedtime)
     private var _wakeSec as Number = DEFAULT_WAKE_SEC;
     private var _dayLen as Number = 0;        // length of the waking day, in seconds
-    private var _hourMarks as Array<Number> = []; // which bars mark a full waking hour
+    private var _bedSec as Number = DEFAULT_BED_SEC;
+    private var _nowSec as Number = 0;         // current time of day, in seconds
 
     // Each ring bar's end points and colour, worked out once (saves maths on every redraw).
     private var _barPts as Array<Array<Number>> = [];  // [innerX, innerY, outerX, outerY] from centre
-    private var _barColor as Array<Number> = [];
-    private var _barGlow as Array<Number> = [];  // the darker halo colour for each bar
+    private var _barTime as Array<Number> = [];   // the time of day (seconds) at the middle of each bar
+    private var _barAwake as Array<Boolean> = []; // true if that bar falls in your waking hours
+    private var _barColor as Array<Number> = [];  // neon colour for waking bars (set by recolourDay)
+    private var _barGlow as Array<Number> = [];   // the darker halo colour for each bar
     private var _needlePts as Array<Array<Number>> = []; // needle end points for each slot
     private var _hourPts as Array<Array<Number>> = [];   // inner end of the longer hour-mark bars
 
     function initialize() {
         WatchFace.initialize();
         Math.srand(System.getTimer());
-        // Bar i sits in its 3-degree slot, counting clockwise from 12 o'clock.
+        // Bar i sits in its 3-degree slot, counting clockwise from 12 o'clock (noon).
         // The inner end is the "back" of the bar; the outer end leans ahead (the slant).
         for (var i = 0; i < RING_BARS; i++) {
-            var t = i.toFloat() / (RING_BARS - 1);
             var inner = RING_BAR_IN;
             var deg = 90.0 - (i + 0.5) * 360.0 / RING_BARS;
             var aIn = Math.toRadians(deg);
             var aOut = Math.toRadians(deg - RING_BAR_SLANT);
             _barPts.add([(inner * Math.cos(aIn)).toNumber(), -(inner * Math.sin(aIn)).toNumber(),
                          (RING_BAR_OUT * Math.cos(aOut)).toNumber(), -(RING_BAR_OUT * Math.sin(aOut)).toNumber()]);
-            var color = (t < 0.5) ? blend(COLOR_RING_START, COLOR_RING_MID, t * 2.0)
-                                  : blend(COLOR_RING_MID, COLOR_RING_END, (t - 0.5) * 2.0);
-            _barColor.add(color);
-            _barGlow.add(blend(color, 0x000000, RING_GLOW_DIM));
+            _barTime.add(wrapDay(12 * 3600 + i * RING_BAR_SEC + RING_BAR_SEC / 2));
+            _barAwake.add(false);
+            _barColor.add(COLOR_TRACK);
+            _barGlow.add(COLOR_TRACK);
             _needlePts.add([(RING_NEEDLE_IN * Math.cos(aIn)).toNumber(), -(RING_NEEDLE_IN * Math.sin(aIn)).toNumber(),
                             (RING_BAR_OUT * Math.cos(aOut)).toNumber(), -(RING_BAR_OUT * Math.sin(aOut)).toNumber()]);
-            _hourPts.add([(RING_HOUR_IN * Math.cos(aIn)).toNumber(), -(RING_HOUR_IN * Math.sin(aIn)).toNumber()]);
+            // Every 5th bar starts on the hour; every 30th is noon, 6 PM, midnight or 6 AM.
+            var markIn = (i % 30 == 0) ? RING_QUARTER_IN : RING_HOUR_IN;
+            _hourPts.add([(markIn * Math.cos(aIn)).toNumber(), -(markIn * Math.sin(aIn)).toNumber()]);
         }
     }
 
@@ -366,14 +375,12 @@ class NightCityView extends WatchUi.WatchFace {
             dayLen = 86400;
         }
         var sinceWake = wrapDay(now - wake);    // how long since you woke up
-        if (dayLen != _dayLen || wake != _wakeSec) {
+        _nowSec = now;
+        if (dayLen != _dayLen || wake != _wakeSec || bed != _bedSec) {
             _dayLen = dayLen;
             _wakeSec = wake;
-            // A longer bar at every full waking hour.
-            _hourMarks = [];
-            for (var h = 1; h * 3600 < dayLen; h++) {
-                _hourMarks.add((h * 3600.0 / dayLen * RING_BARS + 0.5).toNumber());
-            }
+            _bedSec = bed;
+            recolourDay();
         }
 
         if (sinceWake < dayLen) {
@@ -385,6 +392,28 @@ class NightCityView extends WatchUi.WatchFace {
             _dayState = (_secPast < PAST_BED_WINDOW) ? 1 : 2;
             _dayLeft = 0.0;
         }
+    }
+
+    // Mark which bars are waking hours and give each one its neon colour, by how far
+    // through your waking day it falls. Only reruns when the schedule changes.
+    function recolourDay() as Void {
+        for (var i = 0; i < RING_BARS; i++) {
+            var into = wrapDay(_barTime[i] - _wakeSec);
+            var awake = into < _dayLen;
+            _barAwake[i] = awake;
+            if (awake) {
+                var t = into.toFloat() / _dayLen;
+                var color = (t < 0.5) ? blend(COLOR_RING_START, COLOR_RING_MID, t * 2.0)
+                                      : blend(COLOR_RING_MID, COLOR_RING_END, (t - 0.5) * 2.0);
+                _barColor[i] = color;
+                _barGlow[i] = blend(color, 0x000000, RING_GLOW_DIM);
+            }
+        }
+    }
+
+    // Which bar a time of day (seconds since midnight) falls on.
+    function barForTime(sec as Number) as Number {
+        return wrapDay(sec - 12 * 3600) / RING_BAR_SEC;
     }
 
     // Keep a number of seconds inside one day (0 to 86399), wrapping round midnight.
@@ -499,61 +528,59 @@ class NightCityView extends WatchUi.WatchFace {
         return (r << 16) | (g << 8) | bl;
     }
 
-    // The day dial as a neon gauge. "left" is the fraction of the waking day remaining:
-    // the needle sits where "now" is, and every bar from there round to bedtime (back
-    // at 12 o'clock) is lit. Order: rim, halos, bars, hour marks, then the needle on top.
+    // The 24-hour day ring. "left" is the fraction of the waking day remaining (it
+    // animates during the wrist-raise sweep). A waking bar is lit if it falls between
+    // "now" and bedtime. Order: rim, halos, bars, hour marks, then the needle on top.
     function drawDayDial(dc as Graphics.Dc, cx as Number, cy as Number, left as Float) as Void {
-        var first = ((1.0 - left) * RING_BARS + 0.5).toNumber(); // first bar still ahead of "now"
-        if (left > 0.0 && first >= RING_BARS) {
-            first = RING_BARS - 1; // a few minutes left still lights the last bar
-        }
-        var anyLit = left > 0.0;
+        var secLeft = (left * _dayLen).toNumber();
+        // The needle sits at "bedtime minus time left"; overnight it just shows the clock.
+        var needleTime = (secLeft > 0) ? wrapDay(_bedSec - secLeft) : _nowSec;
+        var needle = barForTime(needleTime);
 
         // Thin glowing rim at the very edge.
         dc.setPenWidth(2);
         dc.setColor(COLOR_RING_RIM, Graphics.COLOR_TRANSPARENT);
         dc.drawCircle(cx, cy, RING_RIM_RADIUS);
 
+        // Work out each bar's colour once for this frame.
+        var colors = new [RING_BARS];
+        var lit = new [RING_BARS];
+        for (var i = 0; i < RING_BARS; i++) {
+            var on = _barAwake[i] && secLeft > 0 && wrapDay(_bedSec - _barTime[i]) <= secLeft;
+            lit[i] = on;
+            colors[i] = on ? _barColor[i] : (_barAwake[i] ? COLOR_TRACK : COLOR_NIGHT);
+        }
+
         // Neon halos behind the lit bars.
-        if (anyLit) {
-            dc.setPenWidth(RING_GLOW_WIDTH);
-            for (var i = first + 1; i < RING_BARS; i++) {
+        dc.setPenWidth(RING_GLOW_WIDTH);
+        for (var i = 0; i < RING_BARS; i++) {
+            if (lit[i]) {
                 var b = _barPts[i];
                 dc.setColor(_barGlow[i], Graphics.COLOR_TRANSPARENT);
                 dc.drawLine(cx + b[0], cy + b[1], cx + b[2], cy + b[3]);
             }
         }
 
-        // The bars: gradient colour still ahead of "now", dim track colour already passed.
+        // The bars, then the hour marks (every 5th bar reaches further in).
         dc.setPenWidth(RING_BAR_WIDTH);
         for (var i = 0; i < RING_BARS; i++) {
-            dc.setColor((anyLit && i > first) ? _barColor[i] : COLOR_TRACK, Graphics.COLOR_TRANSPARENT);
             var b = _barPts[i];
+            dc.setColor(colors[i] as Number, Graphics.COLOR_TRANSPARENT);
             dc.drawLine(cx + b[0], cy + b[1], cx + b[2], cy + b[3]);
-        }
-
-        // Hour marks: extend those bars a little further in, in the same colour.
-        for (var k = 0; k < _hourMarks.size(); k++) {
-            var i = _hourMarks[k];
-            if (i < 0 || i >= RING_BARS) {
-                continue;
+            if (i % 5 == 0) {
+                var h = _hourPts[i];
+                dc.drawLine(cx + h[0], cy + h[1], cx + b[0], cy + b[1]);
             }
-            var b = _barPts[i];
-            var h = _hourPts[i];
-            dc.setColor((anyLit && i > first) ? _barColor[i] : COLOR_TRACK, Graphics.COLOR_TRANSPARENT);
-            dc.drawLine(cx + h[0], cy + h[1], cx + b[0], cy + b[1]);
         }
 
         // The needle ("now"): a pink glow with a white-hot bar on top.
-        if (anyLit) {
-            var n = _needlePts[first];
-            dc.setPenWidth(RING_GLOW_WIDTH);
-            dc.setColor(COLOR_NEEDLE_GLOW, Graphics.COLOR_TRANSPARENT);
-            dc.drawLine(cx + n[0], cy + n[1], cx + n[2], cy + n[3]);
-            dc.setPenWidth(RING_BAR_WIDTH - 1);
-            dc.setColor(COLOR_NEEDLE, Graphics.COLOR_TRANSPARENT);
-            dc.drawLine(cx + n[0], cy + n[1], cx + n[2], cy + n[3]);
-        }
+        var n = _needlePts[needle];
+        dc.setPenWidth(RING_GLOW_WIDTH);
+        dc.setColor(COLOR_NEEDLE_GLOW, Graphics.COLOR_TRANSPARENT);
+        dc.drawLine(cx + n[0], cy + n[1], cx + n[2], cy + n[3]);
+        dc.setPenWidth(RING_BAR_WIDTH - 1);
+        dc.setColor(COLOR_NEEDLE, Graphics.COLOR_TRANSPARENT);
+        dc.drawLine(cx + n[0], cy + n[1], cx + n[2], cy + n[3]);
         dc.setPenWidth(1);
     }
 
