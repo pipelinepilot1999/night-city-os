@@ -6,8 +6,6 @@
             <iq:product id="fr265"/>
         </iq:products>
         <iq:permissions>
-            <!-- Needed to read Body Battery (the NRG stat). -->
-            <iq:uses-permission id="SensorHistory"/>
             <!-- Needed to read the sleep schedule (bed and wake times) for the day dial. -->
             <iq:uses-permission id="UserProfile"/>
         </iq:permissions>

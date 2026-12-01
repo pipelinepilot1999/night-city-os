@@ -11,13 +11,10 @@
 //     burn-in (Garmin's rule: under 10% of the screen's brightness).
 //
 // Everything is drawn in layers, back to front:
-//   scanlines -> skyline -> day dial -> header -> date -> time -> heart line -> stats -> bedtime line
-import Toybox.Activity;
-import Toybox.ActivityMonitor;
+//   scanlines -> skyline (neon outline) -> day ring -> header -> date -> time -> heart line -> bedtime readout
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.Math;
-import Toybox.SensorHistory;
 import Toybox.System;
 import Toybox.Time;
 import Toybox.Time.Gregorian;
@@ -76,16 +73,18 @@ const Y_DATE       = 100;
 const Y_TIME       = 172;  // centre of the big time
 const GLITCH_SHIFT = 3;    // how far the magenta/teal copies sit from the real time
 const Y_HEART      = 247;  // the flat part of the heart line
-const Y_STATS      = 293;
-const Y_BEDLINE    = 318;  // "BED IN 6H 40M" line
+const Y_BED_LABEL  = 278;  // small "BED IN" label
+const Y_BED_VALUE  = 307;  // big "6H 40M" readout
+const BED_BRACKET_GAP = 16; // space between the readout and its angled brackets
 
 // Day dial schedule. Used only if no sleep schedule is set in Garmin Connect.
 const DEFAULT_WAKE_SEC = 7 * 3600;   // 07:00
 const DEFAULT_BED_SEC  = 23 * 3600;  // 23:00
 const PAST_BED_WINDOW  = 3 * 3600;   // after bedtime, show "PAST BED +..." for 3 hours, then "WAKE 07:00"
-const BED_SOON_SEC     = 2 * 3600;   // the BED IN line turns magenta in the last 2 hours
+const BED_SOON_SEC     = 2 * 3600;   // the bedtime readout turns magenta in the last 2 hours
 const SCANLINE_GAP = 4;
-const SKYLINE_TOP  = 336;  // highest rooftop; keeps the city below the steps text
+const SKYLINE_TOP  = 336;  // highest rooftop; keeps the city below the bedtime readout
+const SKYLINE_SPLIT = 2;    // magenta outline sits this many pixels right of the cyan one
 
 // Font sizes are baked into the font files themselves; see tools/make_fonts.py.
 
@@ -129,6 +128,7 @@ class NightCityView extends WatchUi.WatchFace {
     private var _fontAodTime as Graphics.FontType = Graphics.FONT_NUMBER_MEDIUM;
     private var _fontSmall   as Graphics.FontType = Graphics.FONT_XTINY;
     private var _fontMedium  as Graphics.FontType = Graphics.FONT_XTINY;
+    private var _fontBed     as Graphics.FontType = Graphics.FONT_NUMBER_MILD; // big bedtime readout
 
     // True while the wrist is down and the watch is in always-on (low power) mode.
     private var _sleeping as Boolean = false;
@@ -142,9 +142,6 @@ class NightCityView extends WatchUi.WatchFace {
     // Latest readings. Refreshed at most about once a second, so the fast glitch
     // redraws don't keep asking the watch for data.
     private var _lastRead as Number = -100000;
-    private var _bpm as Number? = null;
-    private var _energy as Number? = null;
-    private var _battery as Float? = null;
 
     // Day dial state, worked out in refreshReadings().
     private var _dayState as Number = 0;      // 0 = awake, 1 = just past bedtime, 2 = night
@@ -204,6 +201,7 @@ class NightCityView extends WatchUi.WatchFace {
         _fontAodTime = WatchUi.loadResource(Rez.Fonts.NeonAod) as Graphics.FontType;
         _fontSmall   = WatchUi.loadResource(Rez.Fonts.TermSmall) as Graphics.FontType;
         _fontMedium  = WatchUi.loadResource(Rez.Fonts.TermMed) as Graphics.FontType;
+        _fontBed     = WatchUi.loadResource(Rez.Fonts.NeonMid) as Graphics.FontType;
     }
 
     // The watch calls these when you lower / raise your wrist.
@@ -296,8 +294,7 @@ class NightCityView extends WatchUi.WatchFace {
         drawDate(dc, cx);
         drawTime(dc, cx, g);
         drawHeartLine(dc, cx);
-        drawStats(dc, cx, _bpm, _energy, _battery);
-        drawBedLine(dc, cx);
+        drawBedReadout(dc, cx);
 
         // Seconds mode: each normal once-a-second redraw uses up one glitch frame.
         if (GLITCH_MODE == GLITCH_SECONDS && _glitchLeft > 0) {
@@ -348,9 +345,6 @@ class NightCityView extends WatchUi.WatchFace {
         }
         _lastRead = now;
         refreshDay();
-        _bpm = readHeartRate();
-        _energy = readBodyBattery();
-        _battery = System.getSystemStats().battery;
     }
 
     // Work out where we are in the waking day, using the sleep schedule from
@@ -421,18 +415,6 @@ class NightCityView extends WatchUi.WatchFace {
         return ((sec % 86400) + 86400) % 86400;
     }
 
-    // Garmin's Body Battery (0-100 energy score), from the most recent stored sample.
-    function readBodyBattery() as Number? {
-        if ((Toybox has :SensorHistory) && (SensorHistory has :getBodyBatteryHistory)) {
-            var sample = SensorHistory.getBodyBatteryHistory(
-                {:period => 1, :order => SensorHistory.ORDER_NEWEST_FIRST}).next();
-            if (sample != null && sample.data != null) {
-                return sample.data.toNumber();
-            }
-        }
-        return null;
-    }
-
     // How much of the dial should look lit right now (0.0 to 1.0).
     // Normally that's the fraction of the waking day still left. Just after a wrist
     // raise it plays the speedometer sweep: up to full, then back down to the real value.
@@ -454,24 +436,6 @@ class NightCityView extends WatchUi.WatchFace {
             return 1.0 + (actual - 1.0) * e;
         }
         return actual;
-    }
-
-    // Current heart rate. First asks for the live reading; if there isn't one
-    // (watch off the wrist, sensor warming up), falls back to the most recent
-    // value in the watch's heart-rate history. Returns null if neither exists.
-    function readHeartRate() as Number? {
-        var info = Activity.getActivityInfo();
-        if (info != null && info.currentHeartRate != null) {
-            return info.currentHeartRate;
-        }
-        if (ActivityMonitor has :getHeartRateHistory) {
-            var sample = ActivityMonitor.getHeartRateHistory(1, true).next();
-            if (sample != null && sample.heartRate != null
-                    && sample.heartRate != ActivityMonitor.INVALID_HR_SAMPLE) {
-                return sample.heartRate;
-            }
-        }
-        return null;
     }
 
     // Turns a reading into text, or "--" when there is no reading.
@@ -514,10 +478,23 @@ class NightCityView extends WatchUi.WatchFace {
         for (var i = 0; i < roofs.size(); i++) {
             roofs[i][1] = SKYLINE_TOP + (roofs[i][1] - 284) / 2;
         }
+        // Neon roofline: a magenta copy nudged right, then cyan on top (the same
+        // split-colour look as the time). Drawn after the fill so it sits on the edge.
+        var roofCount = roofs.size();
         roofs.add([w, h]);
         roofs.add([0, h]);
         dc.setColor(COLOR_SKYLINE, Graphics.COLOR_TRANSPARENT);
         dc.fillPolygon(roofs);
+        dc.setPenWidth(2);
+        dc.setColor(COLOR_MAGENTA, Graphics.COLOR_TRANSPARENT);
+        for (var i = 0; i < roofCount - 1; i++) {
+            dc.drawLine(roofs[i][0] + SKYLINE_SPLIT, roofs[i][1], roofs[i + 1][0] + SKYLINE_SPLIT, roofs[i + 1][1]);
+        }
+        dc.setColor(COLOR_CYAN, Graphics.COLOR_TRANSPARENT);
+        for (var i = 0; i < roofCount - 1; i++) {
+            dc.drawLine(roofs[i][0], roofs[i][1], roofs[i + 1][0], roofs[i + 1][1]);
+        }
+        dc.setPenWidth(1);
     }
 
     // Mix two colours: t = 0 gives a, t = 1 gives b.
@@ -669,48 +646,24 @@ class NightCityView extends WatchUi.WatchFace {
         dc.setPenWidth(1);
     }
 
-    // The stat row: "BPM 64  NRG 72  PWR 82%". Labels magenta, values light.
-    // NRG is Garmin's Body Battery; PWR is the watch battery.
-    function drawStats(dc as Graphics.Dc, cx as Number, bpm as Number?, energy as Number?, battery as Float?) as Void {
-        var font = _fontMedium;
-        var parts = [
-            ["BPM ", orDashes(bpm)],
-            ["  NRG ", orDashes(energy)],
-            ["  PWR ", (battery == null) ? "--" : orDashes(battery) + "%"]
-        ];
-
-        // Measure the whole row first so it can be centred.
-        var total = 0;
-        for (var i = 0; i < parts.size(); i++) {
-            total += dc.getTextWidthInPixels(parts[i][0], font) + dc.getTextWidthInPixels(parts[i][1], font);
-        }
-
-        var x = cx - total / 2;
-        var just = Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER;
-        for (var i = 0; i < parts.size(); i++) {
-            dc.setColor(COLOR_MAGENTA, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(x, Y_STATS, font, parts[i][0], just);
-            x += dc.getTextWidthInPixels(parts[i][0], font);
-            dc.setColor(COLOR_BODY, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(x, Y_STATS, font, parts[i][1], just);
-            x += dc.getTextWidthInPixels(parts[i][1], font);
-        }
-    }
-
-    // The line under the stats:
-    //   awake          "BED IN 6H 40M"   (turns magenta in the last 2 hours)
-    //   past bedtime   "PAST BED +0H 25M" (magenta)
-    //   night          "WAKE 07:00"
-    function drawBedLine(dc as Graphics.Dc, cx as Number) as Void {
-        var text;
-        var color = COLOR_MUTED;
+    // The bedtime readout: the main number on the lower half of the face.
+    // A small spaced-out label, then a big neon value framed by angled brackets.
+    //   awake          BED IN    / 6H 40M   (cyan; magenta in the last 2 hours)
+    //   past bedtime   PAST BED  / +0H 25M  (magenta)
+    //   night          WAKE AT   / 04:00    (dim)
+    function drawBedReadout(dc as Graphics.Dc, cx as Number) as Void {
+        var label;
+        var value;
+        var color = COLOR_CYAN;
         if (_dayState == 0) {
-            text = "BED IN " + hoursMinutes(_secLeft);
+            label = "BED IN";
+            value = hoursMinutes(_secLeft);
             if (_secLeft < BED_SOON_SEC) {
                 color = COLOR_MAGENTA;
             }
         } else if (_dayState == 1) {
-            text = "PAST BED +" + hoursMinutes(_secPast);
+            label = "PAST BED";
+            value = "+" + hoursMinutes(_secPast);
             color = COLOR_MAGENTA;
         } else {
             var hour = _wakeSec / 3600;
@@ -721,15 +674,31 @@ class NightCityView extends WatchUi.WatchFace {
                     hour = 12;
                 }
             }
-            text = "WAKE " + hour.format("%02d") + ":" + min.format("%02d");
+            label = "WAKE AT";
+            value = hour.format("%02d") + ":" + min.format("%02d");
+            color = COLOR_MUTED;
         }
+
+        drawSpacedText(dc, cx, Y_BED_LABEL, _fontSmall, label, 3, (color == COLOR_MUTED) ? COLOR_MUTED : COLOR_MAGENTA);
+
+        var just = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
         dc.setColor(color, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, Y_BEDLINE, _fontSmall, text, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+        dc.drawText(cx, Y_BED_VALUE, _fontBed, value, just);
+
+        // Angled brackets either side, like a HUD readout: < 6H 40M >
+        var half = dc.getTextWidthInPixels(value, _fontBed) / 2 + BED_BRACKET_GAP;
+        dc.setPenWidth(3);
+        for (var side = -1; side <= 1; side += 2) {
+            var x = cx + side * half;
+            dc.drawLine(x, Y_BED_VALUE - 16, x + side * 8, Y_BED_VALUE);
+            dc.drawLine(x + side * 8, Y_BED_VALUE, x, Y_BED_VALUE + 16);
+        }
+        dc.setPenWidth(1);
     }
 
     // 24000 seconds -> "6H 40M"
     function hoursMinutes(sec as Number) as String {
-        return (sec / 3600).toString() + "H " + ((sec % 3600) / 60).toString() + "M";
+        return (sec / 3600).toString() + "H " + ((sec % 3600) / 60).format("%02d") + "M";
     }
 }
 

@@ -6,5 +6,6 @@
         <font id="NeonAod"   filename="neon_aod.fnt"   antialias="true" />
         <font id="TermSmall" filename="term_small.fnt" antialias="true" />
         <font id="TermMed"   filename="term_med.fnt"   antialias="true" />
+        <font id="NeonMid"   filename="neon_mid.fnt"   antialias="true" />
     </fonts>
 </resources>
