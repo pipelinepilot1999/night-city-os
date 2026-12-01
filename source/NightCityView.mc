@@ -70,15 +70,15 @@ const COLOR_RING_RIM   = 0x0F3554; // dim blue edge glow
 const COLOR_NIGHT      = 0x1B2150; // your sleep window: dim indigo
 const COLOR_NEEDLE     = 0xF2F7FF; // white-hot needle
 const COLOR_NEEDLE_GLOW = 0x7A1466; // pink halo around the needle
-const Y_DATE       = 92;
-const Y_TIME       = 172;  // centre of the big time
+const Y_DATE       = 100;
+const Y_TIME       = 190;  // centre of the big time
 const GLITCH_SHIFT = 3;    // how far the magenta/teal copies sit from the real time
-const CITY_BASE    = 352;  // street level of the rooftop city along the bottom
-const Y_PWR        = 62;   // battery reading, between the top of the dial and the date
+const CITY_BASE    = 416;  // buildings rise from the very bottom edge; the dial overlaps their bases
+const Y_PWR        = 68;   // battery reading, between the top of the dial and the date
 const LOW_BATTERY  = 20;   // below this %, the battery number turns magenta
-const Y_BED_LABEL  = 238;  // small "BED IN" label, under the time
-const Y_BED_VALUE  = 261;  // "6H 40M" readout
-const BED_BRACKET_GAP = 11; // space between the readout and its angled brackets
+const Y_BED_LABEL  = 254;  // small "BED IN" label, under the time
+const Y_BED_VALUE  = 282;  // "6H 40M" readout
+const BED_BRACKET_GAP = 13; // space between the readout and its angled brackets
 
 // Day dial schedule. Used only if no sleep schedule is set in Garmin Connect.
 const DEFAULT_WAKE_SEC = 7 * 3600;   // 07:00
@@ -114,7 +114,7 @@ const GLITCH_MAX_SPLIT     = 10;  // most extra spread of the magenta/teal copie
 const RING_UP_FRAMES   = 9;   // 9 x 80 ms = 0.7 s up
 const RING_DOWN_FRAMES = 12;  // 12 x 80 ms = 1.0 s back down
 
-// ROOFTOP RUNNER: a row of 12 buildings along the bottom, one per 1,000 steps (12,000 in all).
+// ROOFTOP RUNNER: a row of 10 buildings rising from the bottom edge, one per 1,000 steps (10,000 in all).
 // The runner stands on the roof of the building for today's step count; after a wrist
 // raise he hops roof to roof from the first building to his spot. Buildings he has
 // already passed light up. Each dash has its own neon colour: hot magenta up
@@ -127,21 +127,21 @@ const WALK_ANIM_MS    = 2400;  // he moves only while the glitch plays (2.4 s), 
 const WALK_IN_MS      = 1400;  // the first 1.4 s: hopping roof to roof from the left to today's building
 const WALK_FRAME_MS   = 50;    // redraw every 50 ms (20 a second) once the glitch is over
 const WALK_STRIDE_MS  = 50;    // time per redraw; each redraw jumps half a stride (full stride every 0.1 s)
-const WALK_LEFT       = 108;   // the city starts 108 px left of centre...
-const WALK_RIGHT      = 108;   // ...and ends 108 px right (the round screen is narrower down here)
-const WALK_DASHES     = 12;    // buildings in the city (one per 1,000 steps)
+const WALK_LEFT       = 105;   // the city starts 105 px left of centre...
+const WALK_RIGHT      = 105;   // ...and ends 105 px right (the round screen is narrower down here)
+const WALK_DASHES     = 10;    // buildings in the city (one per 1,000 steps: 10,000 in all)
 const WALK_DASH_STEPS = 1000;  // steps per building
 const CITY_GAP        = 3;     // alley between buildings, in pixels
 const HOP_HEIGHT      = 6;     // how high he arcs when jumping from roof to roof
 // Roof height of each of the 12 buildings, left to right (screen y; smaller = taller).
-const CITY_ROOFS = [328, 331, 324, 333, 327, 336, 322, 330, 334, 326, 332, 323];
+const CITY_ROOFS = [344, 348, 340, 350, 345, 352, 341, 347, 351, 343];
 // Each building's shape: 0 flat + antenna, 1 stepped setback top, 2 slanted roof,
 // 3 spire, 4 water tank on the roof.
-const CITY_STYLES = [3, 0, 1, 4, 2, 0, 3, 1, 4, 2, 1, 0];
+const CITY_STYLES = [3, 0, 1, 4, 2, 0, 3, 1, 4, 2];
 const COLOR_WINDOW_OFF = 0x1A0B22;  // dark windows of buildings not reached yet
 const STEP_DIM        = 0.72;     // how much darker a not-yet-walked dash is (0 = same, 1 = black)
-// Colour of the track at each 2,000-step mark: 0, 2k, 4k, 6k, 8k, 10k, 12k.
-const STEP_COLOR_STOPS = [0xFF2BD6, 0xFF2BD6, 0xFF2BD6, 0xD13CFF, 0x7A5CFF, 0x2B8CFF, 0x22E6FF];
+// Colour of the city at each 2,000-step mark: 0, 2k, 4k, 6k, 8k, 10k.
+const STEP_COLOR_STOPS = [0xFF2BD6, 0xFF2BD6, 0xFF2BD6, 0xD13CFF, 0x2B8CFF, 0x22E6FF];
 const COLOR_FAR_LIMB  = 0x157C8C; // his far-side arm and leg, dimmer for depth
 
 // PREVIEW ONLY: replay the glitch every few seconds so it can be watched in the
@@ -354,11 +354,11 @@ class NightCityView extends WatchUi.WatchFace {
         drawScanlines(dc, w, h, g);
         refreshReadings();
 
+        drawWalker(dc, cx);                     // city first: the dial overlaps the building bases
         drawDayDial(dc, cx, cy, ringFraction());
         drawBattery(dc, cx);
         drawDate(dc, cx);
         drawTime(dc, cx, g);
-        drawWalker(dc, cx);
         drawBedReadout(dc, cx);
 
         // Seconds mode: each normal once-a-second redraw uses up one glitch frame.
@@ -689,7 +689,7 @@ class NightCityView extends WatchUi.WatchFace {
     function drawWalker(dc as Graphics.Dc, cx as Number) as Void {
         var left = cx - WALK_LEFT;
         var right = cx + WALK_RIGHT;
-        var total = WALK_DASHES * WALK_DASH_STEPS;   // 12,000
+        var total = WALK_DASHES * WALK_DASH_STEPS;   // 10,000
         var roofs = CITY_ROOFS as Array<Number>;
 
         var done = 0.0;
@@ -778,7 +778,7 @@ class NightCityView extends WatchUi.WatchFace {
 
         // Windows: a grid of tiny lights.
         dc.setColor(windows, Graphics.COLOR_TRANSPARENT);
-        for (var wy = roof + 8; wy < b - 2; wy += 4) {
+        for (var wy = roof + 8; wy < b - 2 && wy < roof + 32; wy += 4) {
             for (var wx = x0 + 3; wx < x1 - 2; wx += 4) {
                 dc.fillRectangle(wx, wy, 2, 1);
             }
@@ -913,8 +913,8 @@ class NightCityView extends WatchUi.WatchFace {
         dc.setPenWidth(2);
         for (var side = -1; side <= 1; side += 2) {
             var x = cx + side * half;
-            dc.drawLine(x, Y_BED_VALUE - 11, x + side * 6, Y_BED_VALUE);
-            dc.drawLine(x + side * 6, Y_BED_VALUE, x, Y_BED_VALUE + 11);
+            dc.drawLine(x, Y_BED_VALUE - 14, x + side * 7, Y_BED_VALUE);
+            dc.drawLine(x + side * 7, Y_BED_VALUE, x, Y_BED_VALUE + 14);
         }
         dc.setPenWidth(1);
     }
