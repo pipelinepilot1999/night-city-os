@@ -13,6 +13,7 @@
 // Everything is drawn in layers, back to front:
 //   scanlines -> day ring -> battery -> date -> time -> bedtime readout -> rooftop city + runner
 import Toybox.ActivityMonitor;
+import Toybox.Application;
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.Math;
@@ -80,9 +81,9 @@ const Y_BED_LABEL  = 254;  // small "BED IN" label, under the time
 const Y_BED_VALUE  = 282;  // "6H 40M" readout
 const BED_BRACKET_GAP = 13; // space between the readout and its angled brackets
 
-// Day dial schedule. Used only if no sleep schedule is set in Garmin Connect.
-const DEFAULT_WAKE_SEC = 7 * 3600;   // 07:00
-const DEFAULT_BED_SEC  = 23 * 3600;  // 23:00
+// Day dial schedule fallback, if the face's own settings can't be read.
+const DEFAULT_WAKE_SEC = 4 * 3600;   // 04:00
+const DEFAULT_BED_SEC  = 21 * 3600;  // 21:00
 const PAST_BED_WINDOW  = 3 * 3600;   // after bedtime, show "PAST BED +..." for 3 hours, then "WAKE 07:00"
 const BED_SOON_SEC     = 2 * 3600;   // the bedtime readout turns magenta in the last 2 hours
 const SCANLINE_GAP = 4;
@@ -430,7 +431,23 @@ class NightCityView extends WatchUi.WatchFace {
     function refreshDay() as Void {
         var wake = DEFAULT_WAKE_SEC;
         var bed = DEFAULT_BED_SEC;
-        var profile = UserProfile.getProfile();
+
+        // DAYBURN's own bedtime / wake-up settings (default 21:00 and 04:00). On watches like
+        // the Forerunner 265 the profile sleep times watch faces can read don't follow the
+        // sleep schedule, so these settings are used unless "use watch profile" is switched on.
+        var useProfile = false;
+        try {
+            var b = Application.Properties.getValue("BedTimeMin");
+            var w = Application.Properties.getValue("WakeTimeMin");
+            var u = Application.Properties.getValue("UseProfileTimes");
+            if (b instanceof Number) { bed = b * 60; }
+            if (w instanceof Number) { wake = w * 60; }
+            if (u instanceof Boolean) { useProfile = u; }
+        } catch (e) {
+            // Settings unavailable: keep the defaults.
+        }
+
+        var profile = useProfile ? UserProfile.getProfile() : null;
         if (profile != null) {
             if ((profile has :wakeTime) && profile.wakeTime != null) {
                 wake = profile.wakeTime.value();

@@ -27,12 +27,13 @@ Approach S72 43mm (every Garmin with a 416x416 round AMOLED screen and Connect I
 `PWR 82%`, nudged a few pixels every minute. Uses under 1% of screen brightness
 (Garmin's AMOLED limit is 10%) and passes the simulator's 24-hour burn-in test.
 
-**Where the data comes from**: bed and wake times from your sleep schedule in Garmin
-Connect (including per-day schedules; 07:00–23:00 if none is set), heart rate from the
-watch's sensor or recent history, battery from the watch. Missing readings never crash
-the face: the heart line just stays still.
+**Where the data comes from**: bedtime and wake-up come from DAYBURN's own settings
+(default 21:00 and 04:00; editable in the Garmin Connect app once installed from the
+Connect IQ Store). On the Forerunner 265 the profile sleep times a watch face can read
+don't follow the sleep schedule, so they're only used if "Use watch profile sleep times"
+is switched on. Steps from the watch's step counter; battery from the watch.
 
-Permissions: `UserProfile` (to read the sleep schedule).
+Permissions: `UserProfile` (only used when "Use watch profile sleep times" is on).
 
 Settings worth knowing, all at the top of `source/NightCityView.mc`: colours, positions,
 `GLITCH_MODE` (set to `GLITCH_OFF` to switch the glitch off), `HEART_ANIM_MS`,

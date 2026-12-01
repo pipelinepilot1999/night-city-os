@@ -1,0 +1,118 @@
+<!-- DAYBURN settings. Shown in the Garmin Connect app (watch face settings) when the
+     face is installed from the Connect IQ Store. Times are stored as minutes after midnight. -->
+<resources>
+    <properties>
+        <property id="UseProfileTimes" type="boolean">false</property>
+        <property id="BedTimeMin" type="number">1260</property>
+        <property id="WakeTimeMin" type="number">240</property>
+    </properties>
+    <settings>
+        <setting propertyKey="@Properties.BedTimeMin" title="@Strings.BedTitle">
+            <settingConfig type="list">
+                <listEntry value="0">@Strings.T0000</listEntry>
+                <listEntry value="30">@Strings.T0030</listEntry>
+                <listEntry value="60">@Strings.T0060</listEntry>
+                <listEntry value="90">@Strings.T0090</listEntry>
+                <listEntry value="120">@Strings.T0120</listEntry>
+                <listEntry value="150">@Strings.T0150</listEntry>
+                <listEntry value="180">@Strings.T0180</listEntry>
+                <listEntry value="210">@Strings.T0210</listEntry>
+                <listEntry value="240">@Strings.T0240</listEntry>
+                <listEntry value="270">@Strings.T0270</listEntry>
+                <listEntry value="300">@Strings.T0300</listEntry>
+                <listEntry value="330">@Strings.T0330</listEntry>
+                <listEntry value="360">@Strings.T0360</listEntry>
+                <listEntry value="390">@Strings.T0390</listEntry>
+                <listEntry value="420">@Strings.T0420</listEntry>
+                <listEntry value="450">@Strings.T0450</listEntry>
+                <listEntry value="480">@Strings.T0480</listEntry>
+                <listEntry value="510">@Strings.T0510</listEntry>
+                <listEntry value="540">@Strings.T0540</listEntry>
+                <listEntry value="570">@Strings.T0570</listEntry>
+                <listEntry value="600">@Strings.T0600</listEntry>
+                <listEntry value="630">@Strings.T0630</listEntry>
+                <listEntry value="660">@Strings.T0660</listEntry>
+                <listEntry value="690">@Strings.T0690</listEntry>
+                <listEntry value="720">@Strings.T0720</listEntry>
+                <listEntry value="750">@Strings.T0750</listEntry>
+                <listEntry value="780">@Strings.T0780</listEntry>
+                <listEntry value="810">@Strings.T0810</listEntry>
+                <listEntry value="840">@Strings.T0840</listEntry>
+                <listEntry value="870">@Strings.T0870</listEntry>
+                <listEntry value="900">@Strings.T0900</listEntry>
+                <listEntry value="930">@Strings.T0930</listEntry>
+                <listEntry value="960">@Strings.T0960</listEntry>
+                <listEntry value="990">@Strings.T0990</listEntry>
+                <listEntry value="1020">@Strings.T1020</listEntry>
+                <listEntry value="1050">@Strings.T1050</listEntry>
+                <listEntry value="1080">@Strings.T1080</listEntry>
+                <listEntry value="1110">@Strings.T1110</listEntry>
+                <listEntry value="1140">@Strings.T1140</listEntry>
+                <listEntry value="1170">@Strings.T1170</listEntry>
+                <listEntry value="1200">@Strings.T1200</listEntry>
+                <listEntry value="1230">@Strings.T1230</listEntry>
+                <listEntry value="1260">@Strings.T1260</listEntry>
+                <listEntry value="1290">@Strings.T1290</listEntry>
+                <listEntry value="1320">@Strings.T1320</listEntry>
+                <listEntry value="1350">@Strings.T1350</listEntry>
+                <listEntry value="1380">@Strings.T1380</listEntry>
+                <listEntry value="1410">@Strings.T1410</listEntry>
+            </settingConfig>
+        </setting>
+        <setting propertyKey="@Properties.WakeTimeMin" title="@Strings.WakeTitle">
+            <settingConfig type="list">
+                <listEntry value="0">@Strings.T0000</listEntry>
+                <listEntry value="30">@Strings.T0030</listEntry>
+                <listEntry value="60">@Strings.T0060</listEntry>
+                <listEntry value="90">@Strings.T0090</listEntry>
+                <listEntry value="120">@Strings.T0120</listEntry>
+                <listEntry value="150">@Strings.T0150</listEntry>
+                <listEntry value="180">@Strings.T0180</listEntry>
+                <listEntry value="210">@Strings.T0210</listEntry>
+                <listEntry value="240">@Strings.T0240</listEntry>
+                <listEntry value="270">@Strings.T0270</listEntry>
+                <listEntry value="300">@Strings.T0300</listEntry>
+                <listEntry value="330">@Strings.T0330</listEntry>
+                <listEntry value="360">@Strings.T0360</listEntry>
+                <listEntry value="390">@Strings.T0390</listEntry>
+                <listEntry value="420">@Strings.T0420</listEntry>
+                <listEntry value="450">@Strings.T0450</listEntry>
+                <listEntry value="480">@Strings.T0480</listEntry>
+                <listEntry value="510">@Strings.T0510</listEntry>
+                <listEntry value="540">@Strings.T0540</listEntry>
+                <listEntry value="570">@Strings.T0570</listEntry>
+                <listEntry value="600">@Strings.T0600</listEntry>
+                <listEntry value="630">@Strings.T0630</listEntry>
+                <listEntry value="660">@Strings.T0660</listEntry>
+                <listEntry value="690">@Strings.T0690</listEntry>
+                <listEntry value="720">@Strings.T0720</listEntry>
+                <listEntry value="750">@Strings.T0750</listEntry>
+                <listEntry value="780">@Strings.T0780</listEntry>
+                <listEntry value="810">@Strings.T0810</listEntry>
+                <listEntry value="840">@Strings.T0840</listEntry>
+                <listEntry value="870">@Strings.T0870</listEntry>
+                <listEntry value="900">@Strings.T0900</listEntry>
+                <listEntry value="930">@Strings.T0930</listEntry>
+                <listEntry value="960">@Strings.T0960</listEntry>
+                <listEntry value="990">@Strings.T0990</listEntry>
+                <listEntry value="1020">@Strings.T1020</listEntry>
+                <listEntry value="1050">@Strings.T1050</listEntry>
+                <listEntry value="1080">@Strings.T1080</listEntry>
+                <listEntry value="1110">@Strings.T1110</listEntry>
+                <listEntry value="1140">@Strings.T1140</listEntry>
+                <listEntry value="1170">@Strings.T1170</listEntry>
+                <listEntry value="1200">@Strings.T1200</listEntry>
+                <listEntry value="1230">@Strings.T1230</listEntry>
+                <listEntry value="1260">@Strings.T1260</listEntry>
+                <listEntry value="1290">@Strings.T1290</listEntry>
+                <listEntry value="1320">@Strings.T1320</listEntry>
+                <listEntry value="1350">@Strings.T1350</listEntry>
+                <listEntry value="1380">@Strings.T1380</listEntry>
+                <listEntry value="1410">@Strings.T1410</listEntry>
+            </settingConfig>
+        </setting>
+        <setting propertyKey="@Properties.UseProfileTimes" title="@Strings.UseProfileTitle">
+            <settingConfig type="boolean" />
+        </setting>
+    </settings>
+</resources>
