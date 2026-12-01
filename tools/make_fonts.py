@@ -25,9 +25,9 @@ TEXT = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:%/,.-+ "
 # The output names avoid the original font names, as the fonts' licence asks for
 # when a font has been changed (here: cut down to a few characters).
 FONTS = [
-    # Orbitron's digits are wider than they are tall; the time is squeezed to 78% so
-    # 87 px tall digits still fit inside the ring.
-    ("neon_time",  "Orbitron.ttf",      700, 120, DIGITS, 0.78),  # big raised-wrist time
+    # Orbitron's digits are wider than they are tall; the time is squeezed to 64.5% so
+    # 101 px tall digits still fit inside the ring (tall, condensed look).
+    ("neon_time",  "Orbitron.ttf",      700, 140, DIGITS, 0.645), # big raised-wrist time (tall)
     ("neon_aod",   "Orbitron.ttf",      400, 62,  DIGITS, 0.82),  # thin always-on time
     ("term_small", "ShareTechMono.ttf", None, 20, TEXT,   1.0),   # header, steps, always-on battery
     ("term_med",   "ShareTechMono.ttf", None, 22, TEXT,   1.0),   # date

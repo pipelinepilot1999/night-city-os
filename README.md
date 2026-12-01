@@ -35,6 +35,9 @@ is switched on. Steps from the watch's step counter; battery from the watch.
 
 Permissions: `UserProfile` (only used when "Use watch profile sleep times" is on).
 
+**Changing bedtime on the watch**: touch and hold the watch face (or hold UP) → Watch Face →
+DAYBURN → Customize → Bedtime / Wake-up time (30-minute steps) / Use profile times.
+
 Settings worth knowing, all at the top of `source/NightCityView.mc`: colours, positions,
 `GLITCH_MODE` (set to `GLITCH_OFF` to switch the glitch off), `HEART_ANIM_MS`,
 `BED_SOON_SEC`, and the default wake/bed times.
