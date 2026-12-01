@@ -15,7 +15,7 @@ An original cyberpunk watch face for the Garmin Forerunner 265.
 - **Heart line**: a heart-monitor trace. For 10 s after a wrist raise it scrolls and beats
   at your real heart rate, then goes still.
 - **Skyline** with a neon cyan/magenta roofline, and faint scanlines.
-- **Low battery**: a magenta `PWR 15%` appears above the date only below 20%.
+- **Battery**: `PWR 82%` between the top of the dial and the date; the number turns magenta below 20%.
 - **On wrist raise**: a 2.4 s glitch on the time, and the ring sweeps up to full and back.
 
 **Wrist down (always-on, low power)**: black screen, thin dim time, `BED 6H40` and

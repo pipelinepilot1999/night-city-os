@@ -11,7 +11,7 @@
 //     burn-in (Garmin's rule: under 10% of the screen's brightness).
 //
 // Everything is drawn in layers, back to front:
-//   scanlines -> skyline (neon outline) -> day ring -> date -> time -> heart line -> bedtime readout
+//   scanlines -> skyline (neon outline) -> day ring -> battery -> date -> time -> heart line -> bedtime readout
 import Toybox.Activity;
 import Toybox.ActivityMonitor;
 import Toybox.Graphics;
@@ -75,8 +75,8 @@ const Y_DATE       = 92;
 const Y_TIME       = 172;  // centre of the big time
 const GLITCH_SHIFT = 3;    // how far the magenta/teal copies sit from the real time
 const Y_HEART      = 247;  // the flat part of the heart line
-const Y_LOW_PWR    = 62;   // low-battery warning, above the date (only below LOW_BATTERY %)
-const LOW_BATTERY  = 20;
+const Y_PWR        = 62;   // battery reading, between the top of the dial and the date
+const LOW_BATTERY  = 20;   // below this %, the battery number turns magenta
 const Y_BED_LABEL  = 278;  // small "BED IN" label
 const Y_BED_VALUE  = 307;  // big "6H 40M" readout
 const BED_BRACKET_GAP = 16; // space between the readout and its angled brackets
@@ -318,9 +318,7 @@ class NightCityView extends WatchUi.WatchFace {
         refreshReadings();
 
         drawDayDial(dc, cx, cy, ringFraction());
-        if (_battery != null && _battery < LOW_BATTERY) {
-            drawSpacedText(dc, cx, Y_LOW_PWR, _fontSmall, "PWR " + orDashes(_battery) + "%", 2, COLOR_MAGENTA);
-        }
+        drawBattery(dc, cx);
         drawDate(dc, cx);
         drawTime(dc, cx, g);
         drawHeartLine(dc, cx);
@@ -750,6 +748,20 @@ class NightCityView extends WatchUi.WatchFace {
         for (var i = 0; i < beat.size() - 1; i++) {
             dc.drawLine(x + beat[i][0], y + beat[i][1], x + beat[i + 1][0], y + beat[i + 1][1]);
         }
+    }
+
+    // "PWR 82%": magenta label, light number; the number turns magenta when low.
+    function drawBattery(dc as Graphics.Dc, cx as Number) as Void {
+        var label = "PWR ";
+        var value = (_battery == null) ? "--" : orDashes(_battery) + "%";
+        var low = _battery != null && _battery < LOW_BATTERY;
+        var lw = dc.getTextWidthInPixels(label, _fontSmall);
+        var x = cx - (lw + dc.getTextWidthInPixels(value, _fontSmall)) / 2;
+        var just = Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER;
+        dc.setColor(COLOR_MAGENTA, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(x, Y_PWR, _fontSmall, label, just);
+        dc.setColor(low ? COLOR_MAGENTA : COLOR_BODY, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(x + lw, Y_PWR, _fontSmall, value, just);
     }
 
     // The bedtime readout: the main number on the lower half of the face.
