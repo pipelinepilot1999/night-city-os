@@ -50,29 +50,24 @@ const Y_STEPS      = 318;
 const SCANLINE_GAP = 4;
 const SKYLINE_TOP  = 336;  // highest rooftop; keeps the city below the steps text
 
-// Text sizes in pixels for the small text (uses the watch's built-in condensed font,
-// which can be scaled to any size — the fixed "tiny" fonts are too big for this layout).
-const SIZE_HEADER = 19;
-const SIZE_DATE   = 24;
-const SIZE_STATS  = 23;
-const SIZE_STEPS  = 19;
+// Font sizes are baked into the font files themselves; see tools/make_fonts.py.
 
 // Always-on mode
-const SIZE_AOD_TIME  = 76;  // thin condensed digits
-const SIZE_AOD_SMALL = 18;
 const Y_AOD_TIME     = 196;
 const Y_AOD_PWR      = 250;
 const AOD_SHIFT_STEP = 4;   // pixels per nudge; time wanders up to 8 px from centre
 
 
 class NightCityView extends WatchUi.WatchFace {
-    // The small-text fonts, loaded once when the face starts.
-    private var _fontHeader as Graphics.FontType = Graphics.FONT_XTINY;
-    private var _fontDate   as Graphics.FontType = Graphics.FONT_XTINY;
-    private var _fontStats  as Graphics.FontType = Graphics.FONT_XTINY;
-    private var _fontSteps  as Graphics.FontType = Graphics.FONT_XTINY;
-    private var _fontAodTime  as Graphics.FontType = Graphics.FONT_NUMBER_MEDIUM;
-    private var _fontAodSmall as Graphics.FontType = Graphics.FONT_XTINY;
+    // The custom fonts, loaded once when the face starts.
+    //   time     - big neon digits (Orbitron, bold)
+    //   aodTime  - thin digits for always-on mode (Orbitron, regular)
+    //   small    - terminal-style text (Share Tech Mono): header, steps, AOD battery
+    //   medium   - terminal-style text, a bit bigger: date, stat row
+    private var _fontTime    as Graphics.FontType = Graphics.FONT_NUMBER_HOT;
+    private var _fontAodTime as Graphics.FontType = Graphics.FONT_NUMBER_MEDIUM;
+    private var _fontSmall   as Graphics.FontType = Graphics.FONT_XTINY;
+    private var _fontMedium  as Graphics.FontType = Graphics.FONT_XTINY;
 
     // True while the wrist is down and the watch is in always-on (low power) mode.
     private var _sleeping as Boolean = false;
@@ -81,15 +76,12 @@ class NightCityView extends WatchUi.WatchFace {
         WatchFace.initialize();
     }
 
-    // Runs once before the first drawing: load the scalable fonts.
-    // If the watch can't supply one, we quietly keep the built-in tiny font.
+    // Runs once before the first drawing: load the custom fonts from the app's resources.
     function onLayout(dc as Graphics.Dc) as Void {
-        _fontHeader = loadFont("RobotoCondensedBold", SIZE_HEADER);
-        _fontDate   = loadFont("RobotoCondensedRegular", SIZE_DATE);
-        _fontStats  = loadFont("RobotoCondensedRegular", SIZE_STATS);
-        _fontSteps  = loadFont("RobotoCondensedRegular", SIZE_STEPS);
-        _fontAodTime  = loadFont("RobotoCondensedRegular", SIZE_AOD_TIME);
-        _fontAodSmall = loadFont("RobotoCondensedRegular", SIZE_AOD_SMALL);
+        _fontTime    = WatchUi.loadResource(Rez.Fonts.NeonTime) as Graphics.FontType;
+        _fontAodTime = WatchUi.loadResource(Rez.Fonts.NeonAod) as Graphics.FontType;
+        _fontSmall   = WatchUi.loadResource(Rez.Fonts.TermSmall) as Graphics.FontType;
+        _fontMedium  = WatchUi.loadResource(Rez.Fonts.TermMed) as Graphics.FontType;
     }
 
     // The watch calls these when you lower / raise your wrist.
@@ -101,11 +93,6 @@ class NightCityView extends WatchUi.WatchFace {
     function onExitSleep() as Void {
         _sleeping = false;
         WatchUi.requestUpdate();
-    }
-
-    function loadFont(face as String, size as Number) as Graphics.FontType {
-        var f = Graphics.getVectorFont({:face => face, :size => size});
-        return (f != null) ? f : Graphics.FONT_XTINY;
     }
 
     // Called every time the watch wants a fresh picture.
@@ -139,7 +126,7 @@ class NightCityView extends WatchUi.WatchFace {
         var messages = System.getDeviceSettings().notificationCount;
 
         drawStepRing(dc, cx, cy, steps, goal);
-        drawSpacedText(dc, cx, Y_HEADER, _fontHeader, "NIGHT CITY OS // 265", 2, COLOR_MAGENTA);
+        drawSpacedText(dc, cx, Y_HEADER, _fontSmall, "NIGHT CITY OS // 265", 1, COLOR_MAGENTA);
         drawDate(dc, cx);
         drawTime(dc, cx);
         drawHeartLine(dc, cx);
@@ -164,7 +151,7 @@ class NightCityView extends WatchUi.WatchFace {
 
         var battery = System.getSystemStats().battery;
         dc.setColor(COLOR_AOD_TEXT, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx + dx, Y_AOD_PWR + dy, _fontAodSmall,
+        dc.drawText(cx + dx, Y_AOD_PWR + dy, _fontSmall,
             "PWR " + ((battery == null) ? "--" : orDashes(battery) + "%"), just);
     }
 
@@ -292,14 +279,14 @@ class NightCityView extends WatchUi.WatchFace {
             (info.day as Number).format("%02d"),
             info.month.toString().toUpper()
         ]);
-        drawSpacedText(dc, cx, Y_DATE, _fontDate, text, 1, COLOR_BODY);
+        drawSpacedText(dc, cx, Y_DATE, _fontMedium, text, 1, COLOR_BODY);
     }
 
     // The big time with a fake "chromatic glitch": a magenta copy nudged left,
     // a teal copy nudged right, then the real cyan time on top.
     function drawTime(dc as Graphics.Dc, cx as Number) as Void {
         var text = timeString();
-        var font = Graphics.FONT_NUMBER_HOT;
+        var font = _fontTime;
         var just = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
 
         dc.setColor(COLOR_MAGENTA, Graphics.COLOR_TRANSPARENT);
@@ -327,13 +314,13 @@ class NightCityView extends WatchUi.WatchFace {
         dc.setPenWidth(1);
     }
 
-    // The stat row: "BPM 64   PWR 82%   MSG 3". Labels magenta, values light.
+    // The stat row: "BPM 64  PWR 82%  MSG 3". Labels magenta, values light.
     function drawStats(dc as Graphics.Dc, cx as Number, bpm as Number?, battery as Float?, messages as Number?) as Void {
-        var font = _fontStats;
+        var font = _fontMedium;
         var parts = [
             ["BPM ", orDashes(bpm)],
-            ["   PWR ", (battery == null) ? "--" : orDashes(battery) + "%"],
-            ["   MSG ", orDashes(messages)]
+            ["  PWR ", (battery == null) ? "--" : orDashes(battery) + "%"],
+            ["  MSG ", orDashes(messages)]
         ];
 
         // Measure the whole row first so it can be centred.
@@ -359,7 +346,7 @@ class NightCityView extends WatchUi.WatchFace {
         var text = "STEPS " + ((steps == null) ? "--" : withCommas(steps))
                  + " / " + ((goal == null) ? "--" : withCommas(goal));
         dc.setColor(COLOR_MUTED, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, Y_STEPS, _fontSteps, text, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+        dc.drawText(cx, Y_STEPS, _fontSmall, text, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 
     // Turns 6840 into "6,840".

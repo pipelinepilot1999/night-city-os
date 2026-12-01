@@ -1,0 +1,10 @@
+<!-- Custom bitmap fonts, made by tools/make_fonts.py from the files in fonts-src/.
+     neon_* come from Orbitron, term_* from Share Tech Mono (both SIL Open Font License). -->
+<resources>
+    <fonts>
+        <font id="NeonTime"  filename="neon_time.fnt"  antialias="true" />
+        <font id="NeonAod"   filename="neon_aod.fnt"   antialias="true" />
+        <font id="TermSmall" filename="term_small.fnt" antialias="true" />
+        <font id="TermMed"   filename="term_med.fnt"   antialias="true" />
+    </fonts>
+</resources>
