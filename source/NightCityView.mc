@@ -1,11 +1,12 @@
 // NIGHT CITY OS — the watch face screen.
 //
-// Phase 1: the full layout, using the watch's built-in fonts and SAMPLE numbers
-// for heart rate, battery, messages and steps. (Phase 2 swaps in live data.)
-// The time and date are already real.
+// Phase 2: the full layout with LIVE readings from the watch.
+// Any reading the watch can't give us right now is shown as "--" instead of crashing.
 //
 // Everything is drawn in layers, back to front:
 //   scanlines -> skyline -> step ring -> header -> date -> time -> heart line -> stats -> steps
+import Toybox.Activity;
+import Toybox.ActivityMonitor;
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.System;
@@ -48,14 +49,6 @@ const SIZE_DATE   = 24;
 const SIZE_STATS  = 23;
 const SIZE_STEPS  = 19;
 
-// ---------------------------------------------------------------------------
-// SAMPLE DATA — Phase 1 only. Phase 2 replaces these with real readings.
-// ---------------------------------------------------------------------------
-const SAMPLE_BPM       = 64;
-const SAMPLE_BATTERY   = 82;
-const SAMPLE_MESSAGES  = 3;
-const SAMPLE_STEPS     = 6840;
-const SAMPLE_STEP_GOAL = 10000;
 
 class NightCityView extends WatchUi.WatchFace {
     // The small-text fonts, loaded once when the face starts.
@@ -95,13 +88,48 @@ class NightCityView extends WatchUi.WatchFace {
 
         drawScanlines(dc, w, h);
         drawSkyline(dc, w, h);
-        drawStepRing(dc, cx, cy, SAMPLE_STEPS, SAMPLE_STEP_GOAL);
+        // Read everything from the watch once per redraw. Any of these can be null.
+        var steps = null;
+        var goal = null;
+        var activity = ActivityMonitor.getInfo();
+        if (activity != null) {
+            steps = activity.steps;
+            goal = activity.stepGoal;
+        }
+        var bpm = readHeartRate();
+        var battery = System.getSystemStats().battery;
+        var messages = System.getDeviceSettings().notificationCount;
+
+        drawStepRing(dc, cx, cy, steps, goal);
         drawSpacedText(dc, cx, Y_HEADER, _fontHeader, "NIGHT CITY OS // 265", 2, COLOR_MAGENTA);
         drawDate(dc, cx);
         drawTime(dc, cx);
         drawHeartLine(dc, cx);
-        drawStats(dc, cx, SAMPLE_BPM, SAMPLE_BATTERY, SAMPLE_MESSAGES);
-        drawSteps(dc, cx, SAMPLE_STEPS, SAMPLE_STEP_GOAL);
+        drawStats(dc, cx, bpm, battery, messages);
+        drawSteps(dc, cx, steps, goal);
+    }
+
+    // Current heart rate. First asks for the live reading; if there isn't one
+    // (watch off the wrist, sensor warming up), falls back to the most recent
+    // value in the watch's heart-rate history. Returns null if neither exists.
+    function readHeartRate() as Number? {
+        var info = Activity.getActivityInfo();
+        if (info != null && info.currentHeartRate != null) {
+            return info.currentHeartRate;
+        }
+        if (ActivityMonitor has :getHeartRateHistory) {
+            var sample = ActivityMonitor.getHeartRateHistory(1, true).next();
+            if (sample != null && sample.heartRate != null
+                    && sample.heartRate != ActivityMonitor.INVALID_HR_SAMPLE) {
+                return sample.heartRate;
+            }
+        }
+        return null;
+    }
+
+    // Turns a reading into text, or "--" when there is no reading.
+    function orDashes(value as Numeric?) as String {
+        return (value == null) ? "--" : value.toNumber().toString();
     }
 
     // Faint horizontal lines every few pixels, like an old monitor.
@@ -140,12 +168,14 @@ class NightCityView extends WatchUi.WatchFace {
 
     // The ring around the edge: a dark track, then a magenta arc that grows
     // clockwise from 12 o'clock as you walk.
-    function drawStepRing(dc as Graphics.Dc, cx as Number, cy as Number, steps as Number, goal as Number) as Void {
+    function drawStepRing(dc as Graphics.Dc, cx as Number, cy as Number, steps as Number?, goal as Number?) as Void {
         dc.setPenWidth(RING_WIDTH);
         dc.setColor(COLOR_TRACK, Graphics.COLOR_TRANSPARENT);
         dc.drawCircle(cx, cy, RING_RADIUS);
 
-        if (goal <= 0 || steps <= 0) {
+        // No step data (or no goal set): show just the empty track.
+        if (steps == null || goal == null || goal <= 0 || steps <= 0) {
+            dc.setPenWidth(1);
             return;
         }
         var fraction = steps.toFloat() / goal;
@@ -234,12 +264,12 @@ class NightCityView extends WatchUi.WatchFace {
     }
 
     // The stat row: "BPM 64   PWR 82%   MSG 3". Labels magenta, values light.
-    function drawStats(dc as Graphics.Dc, cx as Number, bpm as Number, battery as Number, messages as Number) as Void {
+    function drawStats(dc as Graphics.Dc, cx as Number, bpm as Number?, battery as Float?, messages as Number?) as Void {
         var font = _fontStats;
         var parts = [
-            ["BPM ", bpm.toString()],
-            ["   PWR ", battery.toString() + "%"],
-            ["   MSG ", messages.toString()]
+            ["BPM ", orDashes(bpm)],
+            ["   PWR ", (battery == null) ? "--" : orDashes(battery) + "%"],
+            ["   MSG ", orDashes(messages)]
         ];
 
         // Measure the whole row first so it can be centred.
@@ -261,8 +291,9 @@ class NightCityView extends WatchUi.WatchFace {
     }
 
     // "STEPS 6,840 / 10,000" in small muted text.
-    function drawSteps(dc as Graphics.Dc, cx as Number, steps as Number, goal as Number) as Void {
-        var text = "STEPS " + withCommas(steps) + " / " + withCommas(goal);
+    function drawSteps(dc as Graphics.Dc, cx as Number, steps as Number?, goal as Number?) as Void {
+        var text = "STEPS " + ((steps == null) ? "--" : withCommas(steps))
+                 + " / " + ((goal == null) ? "--" : withCommas(goal));
         dc.setColor(COLOR_MUTED, Graphics.COLOR_TRANSPARENT);
         dc.drawText(cx, Y_STEPS, _fontSteps, text, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     }
