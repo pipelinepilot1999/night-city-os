@@ -5,7 +5,10 @@
         <iq:products>
             <iq:product id="fr265"/>
         </iq:products>
-        <iq:permissions/>
+        <iq:permissions>
+            <!-- Needed to read Body Battery (the NRG stat). -->
+            <iq:uses-permission id="SensorHistory"/>
+        </iq:permissions>
         <iq:languages>
             <iq:language>eng</iq:language>
         </iq:languages>

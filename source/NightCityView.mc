@@ -11,12 +11,13 @@
 //     burn-in (Garmin's rule: under 10% of the screen's brightness).
 //
 // Everything is drawn in layers, back to front:
-//   scanlines -> skyline -> step ring -> header -> date -> time -> heart line -> stats -> steps
+//   scanlines -> skyline -> step ring -> header -> date -> time -> heart line -> stats -> recovery
 import Toybox.Activity;
 import Toybox.ActivityMonitor;
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.Math;
+import Toybox.SensorHistory;
 import Toybox.System;
 import Toybox.Time;
 import Toybox.Time.Gregorian;
@@ -42,15 +43,19 @@ const COLOR_AOD_TEXT = 0x4A5263; // always-on battery text: very dim grey
 // ---------------------------------------------------------------------------
 // LAYOUT — positions in pixels on the 416 x 416 screen.
 // ---------------------------------------------------------------------------
-const RING_RADIUS  = 196;
-const RING_WIDTH   = 8;
+// Step ring: a speedometer-style circle of tick marks around the edge.
+const RING_TICKS         = 60;   // one tick per 6 degrees
+const RING_TICK_OUT      = 200;  // outer end of every tick (distance from centre)
+const RING_TICK_IN       = 189;  // inner end of a normal tick
+const RING_TICK_IN_MAJOR = 182;  // inner end of the longer tick every 10%
+const RING_TICK_WIDTH    = 4;
 const Y_HEADER     = 72;
 const Y_DATE       = 100;
 const Y_TIME       = 172;  // centre of the big time
 const GLITCH_SHIFT = 3;    // how far the magenta/teal copies sit from the real time
 const Y_HEART      = 247;  // the flat part of the heart line
 const Y_STATS      = 293;
-const Y_STEPS      = 318;
+const Y_RECOVERY   = 318;  // "RCV 18H" line
 const SCANLINE_GAP = 4;
 const SKYLINE_TOP  = 336;  // highest rooftop; keeps the city below the steps text
 
@@ -74,6 +79,11 @@ const GLITCH_BURST_FRAMES  = 30;  // 30 x 80 ms = 2.4 s
 const GLITCH_SECOND_FRAMES = 3;   // option B: 3 once-a-second frames
 const GLITCH_MAX_JITTER    = 8;   // most the time can jump sideways, in pixels
 const GLITCH_MAX_SPLIT     = 10;  // most extra spread of the magenta/teal copies
+
+// Step ring "speedometer" sweep, played with the glitch on wrist raise:
+// the ring races up to full, then falls back to today's real progress.
+const RING_UP_FRAMES   = 9;   // 9 x 80 ms = 0.7 s up
+const RING_DOWN_FRAMES = 12;  // 12 x 80 ms = 1.0 s back down
 
 // PREVIEW ONLY: replay the glitch every few seconds so it can be watched in the
 // simulator without lowering and raising the wrist. Must be false on the real watch.
@@ -101,9 +111,29 @@ class NightCityView extends WatchUi.WatchFace {
     private var _glitchStartedAt as Number = 0;
     private var _glitchTimer as Timer.Timer? = null;
 
+    // Latest readings. Refreshed at most about once a second, so the fast glitch
+    // redraws don't keep asking the watch for data.
+    private var _lastRead as Number = -100000;
+    private var _steps as Number? = null;
+    private var _goal as Number? = null;
+    private var _bpm as Number? = null;
+    private var _energy as Number? = null;
+    private var _battery as Float? = null;
+    private var _recovery as Number? = null;
+
+    // Where each ring tick points, worked out once (saves maths on every redraw).
+    private var _tickCos as Array<Float> = [];
+    private var _tickSin as Array<Float> = [];
+
     function initialize() {
         WatchFace.initialize();
         Math.srand(System.getTimer());
+        // Tick i sits in the middle of its 6-degree slot, counting clockwise from 12 o'clock.
+        for (var i = 0; i < RING_TICKS; i++) {
+            var a = Math.toRadians(90.0 - (i + 0.5) * 360.0 / RING_TICKS);
+            _tickCos.add(Math.cos(a));
+            _tickSin.add(Math.sin(a));
+        }
     }
 
     // The face has just appeared (e.g. coming back from another screen): glitch.
@@ -206,25 +236,15 @@ class NightCityView extends WatchUi.WatchFace {
 
         drawScanlines(dc, w, h, g);
         drawSkyline(dc, w, h);
-        // Read everything from the watch once per redraw. Any of these can be null.
-        var steps = null;
-        var goal = null;
-        var activity = ActivityMonitor.getInfo();
-        if (activity != null) {
-            steps = activity.steps;
-            goal = activity.stepGoal;
-        }
-        var bpm = readHeartRate();
-        var battery = System.getSystemStats().battery;
-        var messages = System.getDeviceSettings().notificationCount;
+        refreshReadings();
 
-        drawStepRing(dc, cx, cy, steps, goal);
+        drawStepRing(dc, cx, cy, ringFraction());
         drawSpacedText(dc, cx, Y_HEADER, _fontSmall, "NIGHT CITY OS // 265", 1, COLOR_MAGENTA);
         drawDate(dc, cx);
         drawTime(dc, cx, g);
         drawHeartLine(dc, cx);
-        drawStats(dc, cx, bpm, battery, messages);
-        drawSteps(dc, cx, steps, goal);
+        drawStats(dc, cx, _bpm, _energy, _battery);
+        drawRecovery(dc, cx, _recovery);
 
         // Seconds mode: each normal once-a-second redraw uses up one glitch frame.
         if (GLITCH_MODE == GLITCH_SECONDS && _glitchLeft > 0) {
@@ -264,6 +284,71 @@ class NightCityView extends WatchUi.WatchFace {
             }
         }
         return hour.format("%02d") + ":" + clock.min.format("%02d");
+    }
+
+    // Ask the watch for fresh readings, unless we did so less than a second ago.
+    // Any of these can come back null; the drawing code shows "--" for those.
+    function refreshReadings() as Void {
+        var now = System.getTimer();
+        if (now - _lastRead < 900) {
+            return;
+        }
+        _lastRead = now;
+        _steps = null;
+        _goal = null;
+        _recovery = null;
+        var activity = ActivityMonitor.getInfo();
+        if (activity != null) {
+            _steps = activity.steps;
+            _goal = activity.stepGoal;
+            if (activity has :timeToRecovery) {
+                _recovery = activity.timeToRecovery;
+            }
+        }
+        _bpm = readHeartRate();
+        _energy = readBodyBattery();
+        _battery = System.getSystemStats().battery;
+    }
+
+    // Garmin's Body Battery (0-100 energy score), from the most recent stored sample.
+    function readBodyBattery() as Number? {
+        if ((Toybox has :SensorHistory) && (SensorHistory has :getBodyBatteryHistory)) {
+            var sample = SensorHistory.getBodyBatteryHistory(
+                {:period => 1, :order => SensorHistory.ORDER_NEWEST_FIRST}).next();
+            if (sample != null && sample.data != null) {
+                return sample.data.toNumber();
+            }
+        }
+        return null;
+    }
+
+    // How full the step ring should look right now (0.0 to 1.0).
+    // Normally that's today's steps / goal. Just after a wrist raise it plays the
+    // speedometer sweep: up to full, then back down to the real value.
+    function ringFraction() as Float {
+        var actual = 0.0;
+        if (_steps != null && _goal != null && _goal > 0 && _steps > 0) {
+            actual = _steps.toFloat() / _goal;
+            if (actual > 1.0) {
+                actual = 1.0;
+            }
+        }
+        if (GLITCH_MODE != GLITCH_BURST || _glitchLeft <= 0) {
+            return actual;
+        }
+        var f = _glitchTotal - _glitchLeft;
+        if (f <= RING_UP_FRAMES) {
+            // Racing up: fast at first, easing as it reaches the top.
+            var t = f.toFloat() / RING_UP_FRAMES;
+            return 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t);
+        }
+        if (f <= RING_UP_FRAMES + RING_DOWN_FRAMES) {
+            // Falling back: smooth start and smooth landing on the real value.
+            var t = (f - RING_UP_FRAMES).toFloat() / RING_DOWN_FRAMES;
+            var e = (t < 0.5) ? 4.0 * t * t * t : 1.0 - Math.pow(-2.0 * t + 2.0, 3) / 2.0;
+            return 1.0 + (actual - 1.0) * e;
+        }
+        return actual;
     }
 
     // Current heart rate. First asks for the live reading; if there isn't one
@@ -330,28 +415,28 @@ class NightCityView extends WatchUi.WatchFace {
         dc.fillPolygon(roofs);
     }
 
-    // The ring around the edge: a dark track, then a magenta arc that grows
-    // clockwise from 12 o'clock as you walk.
-    function drawStepRing(dc as Graphics.Dc, cx as Number, cy as Number, steps as Number?, goal as Number?) as Void {
-        dc.setPenWidth(RING_WIDTH);
-        dc.setColor(COLOR_TRACK, Graphics.COLOR_TRANSPARENT);
-        dc.drawCircle(cx, cy, RING_RADIUS);
-
-        // No step data (or no goal set): show just the empty track.
-        if (steps == null || goal == null || goal <= 0 || steps <= 0) {
-            dc.setPenWidth(1);
-            return;
+    // The step ring, drawn like a speedometer: a circle of tick marks, with a longer
+    // tick every 10%. Ticks light up magenta clockwise from 12 o'clock as you walk;
+    // the leading lit tick glows cyan like a needle. Unlit ticks stay dim purple.
+    function drawStepRing(dc as Graphics.Dc, cx as Number, cy as Number, fraction as Float) as Void {
+        var lit = (fraction * RING_TICKS + 0.5).toNumber();
+        if (fraction > 0.0 && lit == 0) {
+            lit = 1; // any steps at all light the first tick
         }
-        var fraction = steps.toFloat() / goal;
-        dc.setColor(COLOR_MAGENTA, Graphics.COLOR_TRANSPARENT);
-        if (fraction >= 1.0) {
-            dc.drawCircle(cx, cy, RING_RADIUS); // goal reached: full ring
-        } else {
-            // Angles: 90 = 12 o'clock; going clockwise means the angle shrinks.
-            var endAngle = 90 - (360 * fraction).toNumber();
-            if (endAngle != 90) {
-                dc.drawArc(cx, cy, RING_RADIUS, Graphics.ARC_CLOCKWISE, 90, endAngle);
+        dc.setPenWidth(RING_TICK_WIDTH);
+        for (var i = 0; i < RING_TICKS; i++) {
+            if (i < lit - 1) {
+                dc.setColor(COLOR_MAGENTA, Graphics.COLOR_TRANSPARENT);
+            } else if (i == lit - 1) {
+                dc.setColor(COLOR_CYAN, Graphics.COLOR_TRANSPARENT);
+            } else {
+                dc.setColor(COLOR_TRACK, Graphics.COLOR_TRANSPARENT);
             }
+            var inner = (i % 6 == 5) ? RING_TICK_IN_MAJOR : RING_TICK_IN;
+            var c = _tickCos[i];
+            var sn = _tickSin[i];
+            dc.drawLine(cx + (inner * c).toNumber(), cy - (inner * sn).toNumber(),
+                        cx + (RING_TICK_OUT * c).toNumber(), cy - (RING_TICK_OUT * sn).toNumber());
         }
         dc.setPenWidth(1);
     }
@@ -441,13 +526,14 @@ class NightCityView extends WatchUi.WatchFace {
         dc.setPenWidth(1);
     }
 
-    // The stat row: "BPM 64  PWR 82%  MSG 3". Labels magenta, values light.
-    function drawStats(dc as Graphics.Dc, cx as Number, bpm as Number?, battery as Float?, messages as Number?) as Void {
+    // The stat row: "BPM 64  NRG 72  PWR 82%". Labels magenta, values light.
+    // NRG is Garmin's Body Battery; PWR is the watch battery.
+    function drawStats(dc as Graphics.Dc, cx as Number, bpm as Number?, energy as Number?, battery as Float?) as Void {
         var font = _fontMedium;
         var parts = [
             ["BPM ", orDashes(bpm)],
-            ["  PWR ", (battery == null) ? "--" : orDashes(battery) + "%"],
-            ["  MSG ", orDashes(messages)]
+            ["  NRG ", orDashes(energy)],
+            ["  PWR ", (battery == null) ? "--" : orDashes(battery) + "%"]
         ];
 
         // Measure the whole row first so it can be centred.
@@ -468,27 +554,11 @@ class NightCityView extends WatchUi.WatchFace {
         }
     }
 
-    // "STEPS 6,840 / 10,000" in small muted text.
-    function drawSteps(dc as Graphics.Dc, cx as Number, steps as Number?, goal as Number?) as Void {
-        var text = "STEPS " + ((steps == null) ? "--" : withCommas(steps))
-                 + " / " + ((goal == null) ? "--" : withCommas(goal));
+    // "RCV 18H": hours until recovered from the last workout, small and muted.
+    function drawRecovery(dc as Graphics.Dc, cx as Number, hours as Number?) as Void {
+        var text = "RCV " + ((hours == null) ? "--" : hours.toString() + "H");
         dc.setColor(COLOR_MUTED, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, Y_STEPS, _fontSmall, text, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
-    }
-
-    // Turns 6840 into "6,840".
-    function withCommas(n as Number) as String {
-        var s = n.toString();
-        var out = "";
-        var count = 0;
-        for (var i = s.length() - 1; i >= 0; i--) {
-            out = s.substring(i, i + 1) + out;
-            count++;
-            if (count % 3 == 0 && i > 0) {
-                out = "," + out;
-            }
-        }
-        return out;
+        dc.drawText(cx, Y_RECOVERY, _fontSmall, text, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 }
 
