@@ -11,7 +11,9 @@
 //     burn-in (Garmin's rule: under 10% of the screen's brightness).
 //
 // Everything is drawn in layers, back to front:
-//   scanlines -> skyline (neon outline) -> day ring -> header -> date -> time -> heart line -> bedtime readout
+//   scanlines -> skyline (neon outline) -> day ring -> date -> time -> heart line -> bedtime readout
+import Toybox.Activity;
+import Toybox.ActivityMonitor;
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.Math;
@@ -37,6 +39,7 @@ const COLOR_SCANLINE = 0x0D0E16; // faint horizontal lines
 const COLOR_SCAN_HOT = 0x22253A; // scanlines during a glitch flicker
 const COLOR_AOD_TIME = 0x1FA9BD; // always-on time: a dimmer cyan
 const COLOR_AOD_TEXT = 0x4A5263; // always-on battery text: very dim grey
+const COLOR_AOD_BED  = 0x2F7F8E; // always-on bedtime countdown: dim cyan
 
 // ---------------------------------------------------------------------------
 // LAYOUT — positions in pixels on the 416 x 416 screen.
@@ -68,11 +71,12 @@ const COLOR_RING_RIM   = 0x0F3554; // dim blue edge glow
 const COLOR_NIGHT      = 0x1B2150; // your sleep window: dim indigo
 const COLOR_NEEDLE     = 0xF2F7FF; // white-hot needle
 const COLOR_NEEDLE_GLOW = 0x7A1466; // pink halo around the needle
-const Y_HEADER     = 72;
-const Y_DATE       = 100;
+const Y_DATE       = 92;
 const Y_TIME       = 172;  // centre of the big time
 const GLITCH_SHIFT = 3;    // how far the magenta/teal copies sit from the real time
 const Y_HEART      = 247;  // the flat part of the heart line
+const Y_LOW_PWR    = 62;   // low-battery warning, above the date (only below LOW_BATTERY %)
+const LOW_BATTERY  = 20;
 const Y_BED_LABEL  = 278;  // small "BED IN" label
 const Y_BED_VALUE  = 307;  // big "6H 40M" readout
 const BED_BRACKET_GAP = 16; // space between the readout and its angled brackets
@@ -90,7 +94,8 @@ const SKYLINE_SPLIT = 2;    // magenta outline sits this many pixels right of th
 
 // Always-on mode
 const Y_AOD_TIME     = 196;
-const Y_AOD_PWR      = 250;
+const Y_AOD_BED      = 238;  // "BED 6H40" under the time
+const Y_AOD_PWR      = 260;
 const AOD_SHIFT_STEP = 4;   // pixels per nudge; time wanders up to 8 px from centre
 
 // ---------------------------------------------------------------------------
@@ -111,6 +116,14 @@ const GLITCH_MAX_SPLIT     = 10;  // most extra spread of the magenta/teal copie
 // the dial races up to full, then falls back to the time you really have left.
 const RING_UP_FRAMES   = 9;   // 9 x 80 ms = 0.7 s up
 const RING_DOWN_FRAMES = 12;  // 12 x 80 ms = 1.0 s back down
+
+// LIVE HEART LINE: for a few seconds after a wrist raise the heart line becomes a
+// scrolling heart-monitor trace that beats at your real heart rate, then goes still.
+const HEART_ANIM_MS    = 10000; // how long the live trace runs after a wrist raise
+const HEART_FRAME_MS   = 125;   // redraw every 125 ms (8 a second) once the glitch is over
+const HEART_SPEED      = 120;   // how fast the trace scrolls, pixels per second
+const HEART_MIN_GAP    = 70;    // closest two beats may sit (fast heart rates scroll faster instead)
+const HEART_HALF_WIDTH = 150;   // the line runs 150 px either side of centre
 
 // PREVIEW ONLY: replay the glitch every few seconds so it can be watched in the
 // simulator without lowering and raising the wrist. Must be false on the real watch.
@@ -137,11 +150,14 @@ class NightCityView extends WatchUi.WatchFace {
     private var _glitchLeft  as Number = 0;
     private var _glitchTotal as Number = 1;
     private var _glitchStartedAt as Number = 0;
-    private var _glitchTimer as Timer.Timer? = null;
+    private var _glitchTimer as Timer.Timer? = null;   // also drives the live heart line
+    private var _heartUntil as Number = 0;             // live heart line runs until this time (ms)
 
     // Latest readings. Refreshed at most about once a second, so the fast glitch
     // redraws don't keep asking the watch for data.
     private var _lastRead as Number = -100000;
+    private var _bpm as Number? = null;
+    private var _battery as Float? = null;
 
     // Day dial state, worked out in refreshReadings().
     private var _dayState as Number = 0;      // 0 = awake, 1 = just past bedtime, 2 = night
@@ -224,6 +240,8 @@ class NightCityView extends WatchUi.WatchFace {
             return;
         }
         _glitchStartedAt = System.getTimer();
+        _heartUntil = _glitchStartedAt + HEART_ANIM_MS;
+        _lastRead = -100000; // read heart rate etc. straight away
         _glitchTotal = (GLITCH_MODE == GLITCH_BURST) ? GLITCH_BURST_FRAMES : GLITCH_SECOND_FRAMES;
         _glitchLeft = _glitchTotal;
         if (GLITCH_MODE == GLITCH_BURST) {
@@ -237,9 +255,18 @@ class NightCityView extends WatchUi.WatchFace {
     }
 
     // One burst frame has passed.
+    // Each timer tick: advance the glitch; once it's over, keep redrawing a little
+    // slower for the live heart line; stop completely after HEART_ANIM_MS.
     function onGlitchTick() as Void {
-        _glitchLeft -= 1;
-        if (_glitchLeft <= 0) {
+        if (_glitchLeft > 0) {
+            _glitchLeft -= 1;
+            if (_glitchLeft == 0 && _glitchTimer != null) {
+                _glitchTimer.stop();
+                if (System.getTimer() < _heartUntil) {
+                    _glitchTimer.start(method(:onGlitchTick), HEART_FRAME_MS, true);
+                }
+            }
+        } else if (System.getTimer() >= _heartUntil) {
             stopGlitch();
         }
         WatchUi.requestUpdate();
@@ -247,6 +274,7 @@ class NightCityView extends WatchUi.WatchFace {
 
     function stopGlitch() as Void {
         _glitchLeft = 0;
+        _heartUntil = 0;
         if (_glitchTimer != null) {
             _glitchTimer.stop();
         }
@@ -290,7 +318,9 @@ class NightCityView extends WatchUi.WatchFace {
         refreshReadings();
 
         drawDayDial(dc, cx, cy, ringFraction());
-        drawSpacedText(dc, cx, Y_HEADER, _fontSmall, "NIGHT CITY OS // 265", 1, COLOR_MAGENTA);
+        if (_battery != null && _battery < LOW_BATTERY) {
+            drawSpacedText(dc, cx, Y_LOW_PWR, _fontSmall, "PWR " + orDashes(_battery) + "%", 2, COLOR_MAGENTA);
+        }
         drawDate(dc, cx);
         drawTime(dc, cx, g);
         drawHeartLine(dc, cx);
@@ -317,6 +347,19 @@ class NightCityView extends WatchUi.WatchFace {
         dc.setColor(COLOR_AOD_TIME, Graphics.COLOR_TRANSPARENT);
         dc.drawText(cx + dx, Y_AOD_TIME + dy, _fontAodTime, timeString(), just);
 
+        // Bedtime countdown, small and dim: "BED 6H40", "BED +0H25" or "WAKE 04:00".
+        refreshDay();
+        var bed;
+        if (_dayState == 0) {
+            bed = "BED " + compactHM(_secLeft);
+        } else if (_dayState == 1) {
+            bed = "BED +" + compactHM(_secPast);
+        } else {
+            bed = "WAKE " + wakeString();
+        }
+        dc.setColor(COLOR_AOD_BED, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(cx + dx, Y_AOD_BED + dy, _fontSmall, bed, just);
+
         var battery = System.getSystemStats().battery;
         dc.setColor(COLOR_AOD_TEXT, Graphics.COLOR_TRANSPARENT);
         dc.drawText(cx + dx, Y_AOD_PWR + dy, _fontSmall,
@@ -324,16 +367,10 @@ class NightCityView extends WatchUi.WatchFace {
     }
 
     // "HH:MM", following the watch's 12/24-hour setting.
+    // "HH:MM", always 24-hour.
     function timeString() as String {
         var clock = System.getClockTime();
-        var hour = clock.hour;
-        if (!System.getDeviceSettings().is24Hour) {
-            hour = hour % 12;
-            if (hour == 0) {
-                hour = 12;
-            }
-        }
-        return hour.format("%02d") + ":" + clock.min.format("%02d");
+        return clock.hour.format("%02d") + ":" + clock.min.format("%02d"); // always 24-hour
     }
 
     // Ask the watch for fresh readings, unless we did so less than a second ago.
@@ -345,6 +382,25 @@ class NightCityView extends WatchUi.WatchFace {
         }
         _lastRead = now;
         refreshDay();
+        _bpm = readHeartRate();
+        _battery = System.getSystemStats().battery;
+    }
+
+    // Current heart rate: the live reading, or the latest one in the watch's
+    // heart-rate history. Null if neither exists (e.g. watch off the wrist).
+    function readHeartRate() as Number? {
+        var info = Activity.getActivityInfo();
+        if (info != null && info.currentHeartRate != null) {
+            return info.currentHeartRate;
+        }
+        if (ActivityMonitor has :getHeartRateHistory) {
+            var sample = ActivityMonitor.getHeartRateHistory(1, true).next();
+            if (sample != null && sample.heartRate != null
+                    && sample.heartRate != ActivityMonitor.INVALID_HR_SAMPLE) {
+                return sample.heartRate;
+            }
+        }
+        return null;
     }
 
     // Work out where we are in the waking day, using the sleep schedule from
@@ -359,6 +415,16 @@ class NightCityView extends WatchUi.WatchFace {
             }
             if ((profile has :sleepTime) && profile.sleepTime != null) {
                 bed = profile.sleepTime.value();
+            }
+            // Per-day schedules (e.g. a later weekend wake-up): use the actual next
+            // bedtime, and overnight the actual next wake-up, when the watch has them.
+            var nextBed = (profile has :upcomingSleepTime) ? profile.upcomingSleepTime : null;
+            var nextWake = (profile has :upcomingWakeTime) ? profile.upcomingWakeTime : null;
+            if (nextBed != null) {
+                bed = secondsOfDay(nextBed);
+            }
+            if (nextWake != null && nextBed != null && nextWake.compare(nextBed) < 0) {
+                wake = secondsOfDay(nextWake); // it's night: the next thing coming is wake-up
             }
         }
         var clock = System.getClockTime();
@@ -408,6 +474,12 @@ class NightCityView extends WatchUi.WatchFace {
     // Which bar a time of day (seconds since midnight) falls on.
     function barForTime(sec as Number) as Number {
         return wrapDay(sec - 12 * 3600) / RING_BAR_SEC;
+    }
+
+    // A moment in time -> seconds since that day's midnight.
+    function secondsOfDay(m as Time.Moment) as Number {
+        var i = Gregorian.info(m, Time.FORMAT_SHORT);
+        return (i.hour as Number) * 3600 + (i.min as Number) * 60 + (i.sec as Number);
     }
 
     // Keep a number of seconds inside one day (0 to 86399), wrapping round midnight.
@@ -629,21 +701,55 @@ class NightCityView extends WatchUi.WatchFace {
         }
     }
 
-    // A thin terminal-style heart line with one heartbeat spike. Decoration only.
+    // A thin terminal-style heart line. Normally still, with one beat in the middle.
+    // For HEART_ANIM_MS after a wrist raise (if a heart rate is available) it becomes a
+    // scrolling monitor trace with beats spaced to match your real heart rate.
     function drawHeartLine(dc as Graphics.Dc, cx as Number) as Void {
         var y = Y_HEART;
-        // Each pair is (x offset from centre, y offset from the flat line).
-        var pts = [
-            [-150, 0], [-40, 0], [-32, -4], [-24, 0], [-14, 0],
-            [-8, 10], [0, -25], [8, 18], [14, 0], [26, 0],
-            [36, -6], [46, 0], [150, 0]
-        ];
+        // One heartbeat, as (x, y) offsets: small bump, sharp spike, small bump.
+        var beat = [[-26, 0], [-20, -4], [-14, 0], [-8, 10], [0, -25], [8, 18], [14, 0], [24, -6], [34, 0]];
+        var left = cx - HEART_HALF_WIDTH;
+        var right = cx + HEART_HALF_WIDTH;
         dc.setPenWidth(2);
         dc.setColor(COLOR_CYAN, Graphics.COLOR_TRANSPARENT);
-        for (var i = 0; i < pts.size() - 1; i++) {
-            dc.drawLine(cx + pts[i][0], y + pts[i][1], cx + pts[i + 1][0], y + pts[i + 1][1]);
+
+        var now = System.getTimer();
+        var bpm = _bpm;
+        if (_sleeping || bpm == null || bpm <= 0 || now >= _heartUntil) {
+            // Still: flat line with a single beat in the middle.
+            dc.drawLine(left, y, cx - 26, y);
+            drawBeat(dc, cx, y, beat);
+            dc.drawLine(cx + 34, y, right, y);
+            dc.setPenWidth(1);
+            return;
         }
+
+        // Live: beats one heartbeat apart, scrolling left.
+        var speed = HEART_SPEED;
+        var gap = HEART_SPEED * 60 / bpm;      // pixels between beats at this heart rate
+        if (gap < HEART_MIN_GAP) {
+            gap = HEART_MIN_GAP;
+            speed = HEART_MIN_GAP * bpm / 60;   // fast heart: scroll faster instead
+        }
+        var shift = ((now - _glitchStartedAt) * speed / 1000) % gap;
+        dc.setClip(left, y - 30, right - left, 60);
+        var x = left - 40 - shift;
+        var lineFrom = left - 40;
+        while (x < right + 40) {
+            dc.drawLine(lineFrom, y, x - 26, y);
+            drawBeat(dc, x, y, beat);
+            lineFrom = x + 34;
+            x += gap;
+        }
+        dc.drawLine(lineFrom, y, right + 40, y);
+        dc.clearClip();
         dc.setPenWidth(1);
+    }
+
+    function drawBeat(dc as Graphics.Dc, x as Number, y as Number, beat as Array<Array<Number>>) as Void {
+        for (var i = 0; i < beat.size() - 1; i++) {
+            dc.drawLine(x + beat[i][0], y + beat[i][1], x + beat[i + 1][0], y + beat[i + 1][1]);
+        }
     }
 
     // The bedtime readout: the main number on the lower half of the face.
@@ -666,16 +772,8 @@ class NightCityView extends WatchUi.WatchFace {
             value = "+" + hoursMinutes(_secPast);
             color = COLOR_MAGENTA;
         } else {
-            var hour = _wakeSec / 3600;
-            var min = (_wakeSec % 3600) / 60;
-            if (!System.getDeviceSettings().is24Hour) {
-                hour = hour % 12;
-                if (hour == 0) {
-                    hour = 12;
-                }
-            }
             label = "WAKE AT";
-            value = hour.format("%02d") + ":" + min.format("%02d");
+            value = wakeString();
             color = COLOR_MUTED;
         }
 
@@ -694,6 +792,16 @@ class NightCityView extends WatchUi.WatchFace {
             dc.drawLine(x + side * 8, Y_BED_VALUE, x, Y_BED_VALUE + 16);
         }
         dc.setPenWidth(1);
+    }
+
+    // 24000 seconds -> "6H40" (the short always-on form)
+    function compactHM(sec as Number) as String {
+        return (sec / 3600).toString() + "H" + ((sec % 3600) / 60).format("%02d");
+    }
+
+    // Wake-up time as 24-hour "HH:MM".
+    function wakeString() as String {
+        return (_wakeSec / 3600).format("%02d") + ":" + ((_wakeSec % 3600) / 60).format("%02d");
     }
 
     // 24000 seconds -> "6H 40M"

@@ -2,6 +2,37 @@
 
 An original cyberpunk watch face for the Garmin Forerunner 265.
 
+## What's on the face
+
+**Raised wrist (high power)**
+- **Date** and a big **24-hour time** in cyan, with magenta/teal "chromatic" edges.
+- **Day ring** around the edge: a glowing 24-hour dial (noon at the top, midnight at the
+  bottom). Your night (bedtime → wake-up) is a dim indigo block; your waking hours are
+  neon (teal → electric blue → magenta). The white needle is now; waking time behind it
+  goes dim, so the lit stretch is the time left before bed. Longer bars mark each hour.
+- **Bedtime readout**: `BED IN` + a big `6H 40M`, cyan, turning magenta in the last 2 hours.
+  After bedtime it shows `PAST BED +0H 25M`; overnight `WAKE AT 04:00`.
+- **Heart line**: a heart-monitor trace. For 10 s after a wrist raise it scrolls and beats
+  at your real heart rate, then goes still.
+- **Skyline** with a neon cyan/magenta roofline, and faint scanlines.
+- **Low battery**: a magenta `PWR 15%` appears above the date only below 20%.
+- **On wrist raise**: a 2.4 s glitch on the time, and the ring sweeps up to full and back.
+
+**Wrist down (always-on, low power)**: black screen, thin dim time, `BED 6H40` and
+`PWR 82%`, nudged a few pixels every minute. Uses under 1% of screen brightness
+(Garmin's AMOLED limit is 10%) and passes the simulator's 24-hour burn-in test.
+
+**Where the data comes from**: bed and wake times from your sleep schedule in Garmin
+Connect (including per-day schedules; 07:00–23:00 if none is set), heart rate from the
+watch's sensor or recent history, battery from the watch. Missing readings never crash
+the face: the heart line just stays still.
+
+Permissions: `UserProfile` (to read the sleep schedule).
+
+Settings worth knowing, all at the top of `source/NightCityView.mc`: colours, positions,
+`GLITCH_MODE` (set to `GLITCH_OFF` to switch the glitch off), `HEART_ANIM_MS`,
+`BED_SOON_SEC`, and the default wake/bed times.
+
 ## Build
 
 ```bash
