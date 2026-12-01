@@ -43,12 +43,18 @@ const COLOR_AOD_TEXT = 0x4A5263; // always-on battery text: very dim grey
 // ---------------------------------------------------------------------------
 // LAYOUT — positions in pixels on the 416 x 416 screen.
 // ---------------------------------------------------------------------------
-// Step ring: a speedometer-style circle of tick marks around the edge.
-const RING_TICKS         = 60;   // one tick per 6 degrees
-const RING_TICK_OUT      = 200;  // outer end of every tick (distance from centre)
-const RING_TICK_IN       = 189;  // inner end of a normal tick
-const RING_TICK_IN_MAJOR = 182;  // inner end of the longer tick every 10%
-const RING_TICK_WIDTH    = 4;
+// Step ring: a tachometer-style band of slanted bars around the edge, like a
+// car dashboard gauge. Bars light up clockwise from 12 o'clock; their colour runs
+// cyan -> violet -> magenta along the way, and the band gets thicker toward the goal.
+const RING_BARS        = 120;  // one bar every 3 degrees
+const RING_BAR_OUT     = 203;  // outer end of every bar (distance from centre)
+const RING_BAR_IN_START = 193; // inner end at the start (thin band)
+const RING_BAR_IN_END   = 183; // inner end at the goal (thick band) - stays clear of the text
+const RING_BAR_SLANT   = 1.6;  // degrees each bar leans, for the slanted dashboard look
+const RING_BAR_WIDTH   = 5;
+const COLOR_RING_START = 0x22E6FF; // cyan
+const COLOR_RING_MID   = 0x7B5CFF; // violet
+const COLOR_RING_END   = 0xFF2BD6; // magenta
 const Y_HEADER     = 72;
 const Y_DATE       = 100;
 const Y_TIME       = 172;  // centre of the big time
@@ -121,18 +127,25 @@ class NightCityView extends WatchUi.WatchFace {
     private var _battery as Float? = null;
     private var _recovery as Number? = null;
 
-    // Where each ring tick points, worked out once (saves maths on every redraw).
-    private var _tickCos as Array<Float> = [];
-    private var _tickSin as Array<Float> = [];
+    // Each ring bar's end points and colour, worked out once (saves maths on every redraw).
+    private var _barPts as Array<Array<Number>> = [];  // [innerX, innerY, outerX, outerY] from centre
+    private var _barColor as Array<Number> = [];
 
     function initialize() {
         WatchFace.initialize();
         Math.srand(System.getTimer());
-        // Tick i sits in the middle of its 6-degree slot, counting clockwise from 12 o'clock.
-        for (var i = 0; i < RING_TICKS; i++) {
-            var a = Math.toRadians(90.0 - (i + 0.5) * 360.0 / RING_TICKS);
-            _tickCos.add(Math.cos(a));
-            _tickSin.add(Math.sin(a));
+        // Bar i sits in its 3-degree slot, counting clockwise from 12 o'clock.
+        // The inner end is the "back" of the bar; the outer end leans ahead (the slant).
+        for (var i = 0; i < RING_BARS; i++) {
+            var t = i.toFloat() / (RING_BARS - 1);
+            var inner = RING_BAR_IN_START + (RING_BAR_IN_END - RING_BAR_IN_START) * t;
+            var deg = 90.0 - (i + 0.5) * 360.0 / RING_BARS;
+            var aIn = Math.toRadians(deg);
+            var aOut = Math.toRadians(deg - RING_BAR_SLANT);
+            _barPts.add([(inner * Math.cos(aIn)).toNumber(), -(inner * Math.sin(aIn)).toNumber(),
+                         (RING_BAR_OUT * Math.cos(aOut)).toNumber(), -(RING_BAR_OUT * Math.sin(aOut)).toNumber()]);
+            _barColor.add((t < 0.5) ? blend(COLOR_RING_START, COLOR_RING_MID, t * 2.0)
+                                    : blend(COLOR_RING_MID, COLOR_RING_END, (t - 0.5) * 2.0));
         }
     }
 
@@ -415,28 +428,26 @@ class NightCityView extends WatchUi.WatchFace {
         dc.fillPolygon(roofs);
     }
 
-    // The step ring, drawn like a speedometer: a circle of tick marks, with a longer
-    // tick every 10%. Ticks light up magenta clockwise from 12 o'clock as you walk;
-    // the leading lit tick glows cyan like a needle. Unlit ticks stay dim purple.
+    // Mix two colours: t = 0 gives a, t = 1 gives b.
+    function blend(a as Number, b as Number, t as Float) as Number {
+        var r = ((a >> 16) & 0xFF) + ((((b >> 16) & 0xFF) - ((a >> 16) & 0xFF)) * t).toNumber();
+        var g = ((a >> 8) & 0xFF) + ((((b >> 8) & 0xFF) - ((a >> 8) & 0xFF)) * t).toNumber();
+        var bl = (a & 0xFF) + (((b & 0xFF) - (a & 0xFF)) * t).toNumber();
+        return (r << 16) | (g << 8) | bl;
+    }
+
+    // The step ring, drawn like a car tachometer: lit bars in their gradient colour,
+    // unlit bars in the dim track colour.
     function drawStepRing(dc as Graphics.Dc, cx as Number, cy as Number, fraction as Float) as Void {
-        var lit = (fraction * RING_TICKS + 0.5).toNumber();
+        var lit = (fraction * RING_BARS + 0.5).toNumber();
         if (fraction > 0.0 && lit == 0) {
-            lit = 1; // any steps at all light the first tick
+            lit = 1; // any steps at all light the first bar
         }
-        dc.setPenWidth(RING_TICK_WIDTH);
-        for (var i = 0; i < RING_TICKS; i++) {
-            if (i < lit - 1) {
-                dc.setColor(COLOR_MAGENTA, Graphics.COLOR_TRANSPARENT);
-            } else if (i == lit - 1) {
-                dc.setColor(COLOR_CYAN, Graphics.COLOR_TRANSPARENT);
-            } else {
-                dc.setColor(COLOR_TRACK, Graphics.COLOR_TRANSPARENT);
-            }
-            var inner = (i % 6 == 5) ? RING_TICK_IN_MAJOR : RING_TICK_IN;
-            var c = _tickCos[i];
-            var sn = _tickSin[i];
-            dc.drawLine(cx + (inner * c).toNumber(), cy - (inner * sn).toNumber(),
-                        cx + (RING_TICK_OUT * c).toNumber(), cy - (RING_TICK_OUT * sn).toNumber());
+        dc.setPenWidth(RING_BAR_WIDTH);
+        for (var i = 0; i < RING_BARS; i++) {
+            dc.setColor((i < lit) ? _barColor[i] : COLOR_TRACK, Graphics.COLOR_TRANSPARENT);
+            var b = _barPts[i];
+            dc.drawLine(cx + b[0], cy + b[1], cx + b[2], cy + b[3]);
         }
         dc.setPenWidth(1);
     }
