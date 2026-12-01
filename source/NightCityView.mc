@@ -11,7 +11,7 @@
 //     burn-in (Garmin's rule: under 10% of the screen's brightness).
 //
 // Everything is drawn in layers, back to front:
-//   scanlines -> skyline (neon outline) -> day ring -> battery -> date -> time -> step walker -> bedtime readout
+//   scanlines -> day ring -> battery -> date -> time -> bedtime readout -> rooftop city + runner
 import Toybox.ActivityMonitor;
 import Toybox.Graphics;
 import Toybox.Lang;
@@ -73,11 +73,11 @@ const COLOR_NEEDLE_GLOW = 0x7A1466; // pink halo around the needle
 const Y_DATE       = 92;
 const Y_TIME       = 172;  // centre of the big time
 const GLITCH_SHIFT = 3;    // how far the magenta/teal copies sit from the real time
-const Y_WALK       = 263;  // the dotted line the step walker walks along
+const CITY_BASE    = 352;  // street level of the rooftop city along the bottom
 const Y_PWR        = 62;   // battery reading, between the top of the dial and the date
 const LOW_BATTERY  = 20;   // below this %, the battery number turns magenta
-const Y_BED_LABEL  = 285;  // small "BED IN" label
-const Y_BED_VALUE  = 313;  // big "6H 40M" readout
+const Y_BED_LABEL  = 242;  // small "BED IN" label, under the time
+const Y_BED_VALUE  = 270;  // big "6H 40M" readout
 const BED_BRACKET_GAP = 16; // space between the readout and its angled brackets
 
 // Day dial schedule. Used only if no sleep schedule is set in Garmin Connect.
@@ -86,8 +86,6 @@ const DEFAULT_BED_SEC  = 23 * 3600;  // 23:00
 const PAST_BED_WINDOW  = 3 * 3600;   // after bedtime, show "PAST BED +..." for 3 hours, then "WAKE 07:00"
 const BED_SOON_SEC     = 2 * 3600;   // the bedtime readout turns magenta in the last 2 hours
 const SCANLINE_GAP = 4;
-const SKYLINE_TOP  = 350;  // highest rooftop: a low city along the bottom edge
-const SKYLINE_SPLIT = 2;    // magenta outline sits this many pixels right of the cyan one
 
 // Font sizes are baked into the font files themselves; see tools/make_fonts.py.
 
@@ -116,22 +114,31 @@ const GLITCH_MAX_SPLIT     = 10;  // most extra spread of the magenta/teal copie
 const RING_UP_FRAMES   = 9;   // 9 x 80 ms = 0.7 s up
 const RING_DOWN_FRAMES = 12;  // 12 x 80 ms = 1.0 s back down
 
-// STEP RUNNER: a small running figure on a track of 12 dashes, one dash per 1,000 steps
-// (so the whole track is 12,000 steps). Each dash has its own neon colour: hot magenta up
+// ROOFTOP RUNNER: a row of 12 buildings along the bottom, one per 1,000 steps (12,000 in all).
+// The runner stands on the roof of the building for today's step count; after a wrist
+// raise he hops roof to roof from the first building to his spot. Buildings he has
+// already passed light up. Each dash has its own neon colour: hot magenta up
 // to 6k (not enough), magenta-violet 6-8k, violet-electric blue 8-10k (tolerable), and
 // electric blue-cyan above 10k (great) - magenta = warning, cyan = good, like the day ring. Dashes you haven't reached show a dim version of their colour; walked
 // ones light up fully, the one in progress part-way. The runner stands at today's count. After a wrist raise
 // he sprints in from the left to where you are, his legs keep going while the glitch
 // plays, then he stands still (no extra redraws beyond the glitch's own).
 const WALK_ANIM_MS    = 2400;  // he moves only while the glitch plays (2.4 s), then stands still
-const WALK_IN_MS      = 500;   // the first 0.5 s: sprinting in from the left to today's spot
+const WALK_IN_MS      = 1400;  // the first 1.4 s: hopping roof to roof from the left to today's building
 const WALK_FRAME_MS   = 50;    // redraw every 50 ms (20 a second) once the glitch is over
 const WALK_STRIDE_MS  = 50;    // time per redraw; each redraw jumps half a stride (full stride every 0.1 s)
-const WALK_LEFT       = 150;   // the line starts 150 px left of centre...
-const WALK_RIGHT      = 150;   // ...and ends 150 px right of centre
-const WALK_DASHES     = 12;    // dashes on the track
-const WALK_DASH_STEPS = 1000;  // steps per dash
-const WALK_DASH_GAP   = 6;     // gap between dashes, in pixels
+const WALK_LEFT       = 108;   // the city starts 108 px left of centre...
+const WALK_RIGHT      = 108;   // ...and ends 108 px right (the round screen is narrower down here)
+const WALK_DASHES     = 12;    // buildings in the city (one per 1,000 steps)
+const WALK_DASH_STEPS = 1000;  // steps per building
+const CITY_GAP        = 3;     // alley between buildings, in pixels
+const HOP_HEIGHT      = 6;     // how high he arcs when jumping from roof to roof
+// Roof height of each of the 12 buildings, left to right (screen y; smaller = taller).
+const CITY_ROOFS = [328, 331, 324, 333, 327, 336, 322, 330, 334, 326, 332, 323];
+// Each building's shape: 0 flat + antenna, 1 stepped setback top, 2 slanted roof,
+// 3 spire, 4 water tank on the roof.
+const CITY_STYLES = [3, 0, 1, 4, 2, 0, 3, 1, 4, 2, 1, 0];
+const COLOR_WINDOW_OFF = 0x1A0B22;  // dark windows of buildings not reached yet
 const STEP_DIM        = 0.72;     // how much darker a not-yet-walked dash is (0 = same, 1 = black)
 // Colour of the track at each 2,000-step mark: 0, 2k, 4k, 6k, 8k, 10k, 12k.
 const STEP_COLOR_STOPS = [0xFF2BD6, 0xFF2BD6, 0xFF2BD6, 0xD13CFF, 0x7A5CFF, 0x2B8CFF, 0x22E6FF];
@@ -345,7 +352,6 @@ class NightCityView extends WatchUi.WatchFace {
         dc.clear();
 
         drawScanlines(dc, w, h, g);
-        drawSkyline(dc, w, h);
         refreshReadings();
 
         drawDayDial(dc, cx, cy, ringFraction());
@@ -547,44 +553,6 @@ class NightCityView extends WatchUi.WatchFace {
         }
     }
 
-    // A jagged city silhouette along the bottom. Each pair is an (x, y) corner;
-    // the shape walks left to right across the rooftops, then closes along the bottom.
-    function drawSkyline(dc as Graphics.Dc, w as Number, h as Number) as Void {
-        var roofs = [
-            [0, 352], [30, 352], [30, 334], [52, 334], [52, 346], [70, 346],
-            [70, 318], [80, 318], [80, 308], [90, 308], [90, 318], [100, 318],
-            [100, 340], [124, 340], [124, 326], [146, 326], [146, 344], [160, 344],
-            [160, 300], [168, 300], [168, 288], [174, 288], [174, 300], [182, 300],
-            [182, 336], [204, 336], [204, 322], [222, 322], [222, 342], [238, 342],
-            [238, 312], [262, 312], [262, 330], [276, 330], [276, 296], [282, 296],
-            [282, 284], [288, 284], [288, 296], [296, 296], [296, 338], [318, 338],
-            [318, 324], [336, 324], [336, 346], [352, 346], [352, 330], [372, 330],
-            [372, 350], [416, 350]
-        ];
-        // The rooftops above were sketched between y=284 and y=352; squash them to a
-        // third of that height, into the strip below SKYLINE_TOP.
-        for (var i = 0; i < roofs.size(); i++) {
-            roofs[i][1] = SKYLINE_TOP + (roofs[i][1] - 284) / 3;
-        }
-        // Neon roofline: a magenta copy nudged right, then cyan on top (the same
-        // split-colour look as the time). Drawn after the fill so it sits on the edge.
-        var roofCount = roofs.size();
-        roofs.add([w, h]);
-        roofs.add([0, h]);
-        dc.setColor(COLOR_SKYLINE, Graphics.COLOR_TRANSPARENT);
-        dc.fillPolygon(roofs);
-        dc.setPenWidth(2);
-        dc.setColor(COLOR_MAGENTA, Graphics.COLOR_TRANSPARENT);
-        for (var i = 0; i < roofCount - 1; i++) {
-            dc.drawLine(roofs[i][0] + SKYLINE_SPLIT, roofs[i][1], roofs[i + 1][0] + SKYLINE_SPLIT, roofs[i + 1][1]);
-        }
-        dc.setColor(COLOR_CYAN, Graphics.COLOR_TRANSPARENT);
-        for (var i = 0; i < roofCount - 1; i++) {
-            dc.drawLine(roofs[i][0], roofs[i][1], roofs[i + 1][0], roofs[i + 1][1]);
-        }
-        dc.setPenWidth(1);
-    }
-
     // Mix two colours: t = 0 gives a, t = 1 gives b.
     function blend(a as Number, b as Number, t as Float) as Number {
         var r = ((a >> 16) & 0xFF) + ((((b >> 16) & 0xFF) - ((a >> 16) & 0xFF)) * t).toNumber();
@@ -719,10 +687,10 @@ class NightCityView extends WatchUi.WatchFace {
 
     // The step runner on its 12-dash track (1 dash = 1,000 steps).
     function drawWalker(dc as Graphics.Dc, cx as Number) as Void {
-        var y = Y_WALK;
         var left = cx - WALK_LEFT;
         var right = cx + WALK_RIGHT;
         var total = WALK_DASHES * WALK_DASH_STEPS;   // 12,000
+        var roofs = CITY_ROOFS as Array<Number>;
 
         var done = 0.0;
         if (_steps != null && _steps > 0) {
@@ -731,38 +699,109 @@ class NightCityView extends WatchUi.WatchFace {
                 done = 1.0;
             }
         }
-        // Moving? (only in the few seconds after a wrist raise, never in always-on)
+        // Moving? (only in the seconds after a wrist raise, never in always-on)
         var now = System.getTimer();
         var moving = !_sleeping && now < _animUntil;
+        var hopping = false;
         var shown = done;
         if (moving && now - _glitchStartedAt < WALK_IN_MS) {
             var t = (now - _glitchStartedAt).toFloat() / WALK_IN_MS;
-            shown = done * (1.0 - (1.0 - t) * (1.0 - t)); // walk in, slowing as he arrives
+            shown = done * (1.0 - (1.0 - t) * (1.0 - t)); // hop in, slowing as he arrives
+            hopping = true;
         }
-        var x = left + ((right - left) * shown).toNumber();
+        var pitch = (right - left + CITY_GAP) / WALK_DASHES;   // building + alley
+        var bw = pitch - CITY_GAP;                              // building width
+        var x = left + ((right - left) * shown).toNumber();     // runner's spot
+        var litTo = x;
 
-        // The track: 12 dashes. Each lights up in its own colour as its 1,000 steps are
-        // done; the one in progress lights up part of the way.
-        var pitch = (right - left + WALK_DASH_GAP) / WALK_DASHES;  // dash + gap
-        var dashLen = pitch - WALK_DASH_GAP;
-        var litTo = left + ((right - left) * shown).toNumber();
+        // The buildings: a skyline of different shapes with little windows. Buildings he
+        // has passed glow in their quality colour with lit windows; the one he's on is
+        // lit once he reaches its middle; the rest stay dark with faint outlines.
+        var styles = CITY_STYLES as Array<Number>;
         for (var i = 0; i < WALK_DASHES; i++) {
             var x0 = left + i * pitch;
-            var x1 = x0 + dashLen;
-            dc.setColor(_dashDim[i], Graphics.COLOR_TRANSPARENT);
-            dc.fillRectangle(x0, y - 1, dashLen, 3);
-            if (litTo > x0) {
-                dc.setColor(_dashColor[i], Graphics.COLOR_TRANSPARENT);
-                dc.fillRectangle(x0, y - 1, ((litTo < x1) ? litTo : x1) - x0, 3);
+            var reached = litTo >= x0 + bw / 2;
+            drawBuilding(dc, x0, bw, roofs[i], styles[i],
+                reached ? _dashColor[i] : _dashDim[i],
+                reached ? blend(_dashColor[i], 0x000000, 0.35) : COLOR_WINDOW_OFF);
+        }
+        // Street line.
+        dc.setPenWidth(1);
+        dc.setColor(COLOR_TRACK, Graphics.COLOR_TRANSPARENT);
+        dc.drawLine(left - 6, CITY_BASE, right + 6, CITY_BASE);
+
+        // Where his feet are: on the roof of the building under him. While hopping in,
+        // he arcs from each roof to the next, landing as he crosses the alley.
+        var idx = ((x - left) / pitch).toNumber();
+        if (idx > WALK_DASHES - 1) {
+            idx = WALK_DASHES - 1;
+        }
+        var feetY = roofs[idx];
+        var inAir = false;
+        if (hopping) {
+            var u = (x - left - idx * pitch).toFloat() / pitch;  // 0..1 across this building
+            var nextRoof = roofs[(idx + 1 < WALK_DASHES) ? idx + 1 : idx];
+            var land = (u > 0.5) ? (u - 0.5) * 2.0 : 0.0;        // second half: heading for the next roof
+            feetY = roofs[idx] + ((nextRoof - roofs[idx]) * land).toNumber()
+                  - (HOP_HEIGHT * Math.sin(Math.PI * u)).toNumber();
+            inAir = u > 0.15 && u < 0.85;
+        }
+
+        // Frame: tucked jump pose in the air, running cycle on a roof, standing when still.
+        var frame = -1;
+        if (moving) {
+            frame = inAir ? 1 : ((now / WALK_STRIDE_MS) * 2 % 4);
+        }
+        drawRunner(dc, x, feetY - 1, frame);
+        dc.setPenWidth(1);
+    }
+
+    // One skyline building from x0, width bw, flat roof at y "roof" down to the street.
+    // style: 0 flat + antenna, 1 stepped setback, 2 slanted roof, 3 spire, 4 water tank.
+    // The runner always stands at "roof", so every shape keeps a walkable top there.
+    function drawBuilding(dc as Graphics.Dc, x0 as Number, bw as Number, roof as Number,
+                          style as Number, edge as Number, windows as Number) as Void {
+        var x1 = x0 + bw;
+        var xm = x0 + bw / 2;
+        var b = CITY_BASE;
+        var pts;
+        if (style == 1) {        // stepped: lower shoulders either side of a top block
+            pts = [[x0, b], [x0, roof + 6], [x0 + 3, roof + 6], [x0 + 3, roof],
+                   [x1 - 3, roof], [x1 - 3, roof + 6], [x1, roof + 6], [x1, b]];
+        } else if (style == 2) { // slanted roof, lower on the left
+            pts = [[x0, b], [x0, roof + 4], [x1, roof], [x1, b]];
+        } else {
+            pts = [[x0, b], [x0, roof], [x1, roof], [x1, b]];
+        }
+        dc.setColor(COLOR_SKYLINE, Graphics.COLOR_TRANSPARENT);
+        dc.fillPolygon(pts);
+
+        // Windows: a grid of tiny lights.
+        dc.setColor(windows, Graphics.COLOR_TRANSPARENT);
+        for (var wy = roof + 8; wy < b - 2; wy += 4) {
+            for (var wx = x0 + 3; wx < x1 - 2; wx += 4) {
+                dc.fillRectangle(wx, wy, 2, 1);
             }
         }
 
-        // The runner: frames 0-3 of the running cycle, or -1 = standing still.
-        // Each redraw jumps two frames (a half stride): watch timers can't go faster than
-        // 50 ms, so this is how he runs faster without extra redraws.
-        var frame = moving ? ((now / WALK_STRIDE_MS) * 2 % 4) : -1;
-        drawRunner(dc, x, y - 2, frame);
+        // Glowing outline (walls and roof, not the street edge).
         dc.setPenWidth(1);
+        dc.setColor(edge, Graphics.COLOR_TRANSPARENT);
+        for (var k = 0; k < pts.size() - 1; k++) {
+            dc.drawLine(pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1]);
+        }
+        // Rooftop extras.
+        if (style == 0) {        // antenna with a tip light
+            dc.drawLine(x1 - 4, roof, x1 - 4, roof - 7);
+            dc.fillRectangle(x1 - 5, roof - 9, 3, 2);
+        } else if (style == 3) { // spire
+            dc.drawLine(xm - 3, roof, xm, roof - 10);
+            dc.drawLine(xm, roof - 10, xm + 3, roof);
+        } else if (style == 4) { // water tank on little legs
+            dc.drawRectangle(x0 + 2, roof - 6, 6, 4);
+            dc.drawLine(x0 + 3, roof - 2, x0 + 3, roof);
+            dc.drawLine(x0 + 7, roof - 2, x0 + 7, roof);
+        }
     }
 
     // A small, lean running figure with his feet at (x, feetY), facing right: round head,
