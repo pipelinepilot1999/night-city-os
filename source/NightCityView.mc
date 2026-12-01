@@ -11,7 +11,7 @@
 //     burn-in (Garmin's rule: under 10% of the screen's brightness).
 //
 // Everything is drawn in layers, back to front:
-//   scanlines -> skyline -> step ring -> header -> date -> time -> heart line -> stats -> recovery
+//   scanlines -> skyline -> day dial -> header -> date -> time -> heart line -> stats -> bedtime line
 import Toybox.Activity;
 import Toybox.ActivityMonitor;
 import Toybox.Graphics;
@@ -22,6 +22,7 @@ import Toybox.System;
 import Toybox.Time;
 import Toybox.Time.Gregorian;
 import Toybox.Timer;
+import Toybox.UserProfile;
 import Toybox.WatchUi;
 
 // ---------------------------------------------------------------------------
@@ -34,7 +35,7 @@ const COLOR_TEAL     = 0x00B3A6; // right-hand "glitch" copy of the time
 const COLOR_BODY     = 0xC9D3E6; // normal text
 const COLOR_MUTED    = 0x8A93A6; // quiet text
 const COLOR_SKYLINE  = 0x2A0F33; // city silhouette
-const COLOR_TRACK    = 0x2A1030; // empty part of the step ring
+const COLOR_TRACK    = 0x2A1030; // unlit bars of the day dial
 const COLOR_SCANLINE = 0x0D0E16; // faint horizontal lines
 const COLOR_SCAN_HOT = 0x22253A; // scanlines during a glitch flicker
 const COLOR_AOD_TIME = 0x1FA9BD; // always-on time: a dimmer cyan
@@ -43,25 +44,41 @@ const COLOR_AOD_TEXT = 0x4A5263; // always-on battery text: very dim grey
 // ---------------------------------------------------------------------------
 // LAYOUT — positions in pixels on the 416 x 416 screen.
 // ---------------------------------------------------------------------------
-// Step ring: a tachometer-style band of slanted bars around the edge, like a
-// car dashboard gauge. Bars light up clockwise from 12 o'clock; their colour runs
-// cyan -> violet -> magenta along the way, and the band gets thicker toward the goal.
+// DAY DIAL: a glowing neon gauge around the edge showing how much of your waking
+// day is LEFT. 12 o'clock is when you woke up; going clockwise round to 12 o'clock
+// again is bedtime. The bars still ahead of the white "needle" (now) are lit, so the
+// lit part drains as the day goes by. Colours run teal (morning) -> electric blue ->
+// magenta (last hours before bed). A slightly longer bar marks every waking hour.
+// Wake and bed times come from the sleep schedule set in Garmin Connect.
 const RING_BARS        = 120;  // one bar every 3 degrees
 const RING_BAR_OUT     = 203;  // outer end of every bar (distance from centre)
-const RING_BAR_IN_START = 193; // inner end at the start (thin band)
-const RING_BAR_IN_END   = 183; // inner end at the goal (thick band) - stays clear of the text
+const RING_BAR_IN      = 192;  // inner end of a normal bar
+const RING_HOUR_IN     = 185;  // inner end of an hour-mark bar
 const RING_BAR_SLANT   = 1.6;  // degrees each bar leans, for the slanted dashboard look
 const RING_BAR_WIDTH   = 5;
-const COLOR_RING_START = 0x22E6FF; // cyan
-const COLOR_RING_MID   = 0x7B5CFF; // violet
+const RING_GLOW_WIDTH  = 11;   // halo drawn behind each lit bar
+const RING_GLOW_DIM    = 0.72; // how much darker the halo is than its bar (0 = same, 1 = black)
+const RING_RIM_RADIUS  = 206;
+const RING_NEEDLE_IN   = 178;  // the needle reaches a little further in than the bars
+const COLOR_RING_START = 0x19F5C2; // teal
+const COLOR_RING_MID   = 0x2B8CFF; // electric blue
 const COLOR_RING_END   = 0xFF2BD6; // magenta
+const COLOR_RING_RIM   = 0x0F3554; // dim blue edge glow
+const COLOR_NEEDLE     = 0xF2F7FF; // white-hot needle
+const COLOR_NEEDLE_GLOW = 0x7A1466; // pink halo around the needle
 const Y_HEADER     = 72;
 const Y_DATE       = 100;
 const Y_TIME       = 172;  // centre of the big time
 const GLITCH_SHIFT = 3;    // how far the magenta/teal copies sit from the real time
 const Y_HEART      = 247;  // the flat part of the heart line
 const Y_STATS      = 293;
-const Y_RECOVERY   = 318;  // "RCV 18H" line
+const Y_BEDLINE    = 318;  // "BED IN 6H 40M" line
+
+// Day dial schedule. Used only if no sleep schedule is set in Garmin Connect.
+const DEFAULT_WAKE_SEC = 7 * 3600;   // 07:00
+const DEFAULT_BED_SEC  = 23 * 3600;  // 23:00
+const PAST_BED_WINDOW  = 3 * 3600;   // after bedtime, show "PAST BED +..." for 3 hours, then "WAKE 07:00"
+const BED_SOON_SEC     = 2 * 3600;   // the BED IN line turns magenta in the last 2 hours
 const SCANLINE_GAP = 4;
 const SKYLINE_TOP  = 336;  // highest rooftop; keeps the city below the steps text
 
@@ -86,8 +103,8 @@ const GLITCH_SECOND_FRAMES = 3;   // option B: 3 once-a-second frames
 const GLITCH_MAX_JITTER    = 8;   // most the time can jump sideways, in pixels
 const GLITCH_MAX_SPLIT     = 10;  // most extra spread of the magenta/teal copies
 
-// Step ring "speedometer" sweep, played with the glitch on wrist raise:
-// the ring races up to full, then falls back to today's real progress.
+// Day dial "speedometer" sweep, played with the glitch on wrist raise:
+// the dial races up to full, then falls back to the time you really have left.
 const RING_UP_FRAMES   = 9;   // 9 x 80 ms = 0.7 s up
 const RING_DOWN_FRAMES = 12;  // 12 x 80 ms = 1.0 s back down
 
@@ -120,16 +137,25 @@ class NightCityView extends WatchUi.WatchFace {
     // Latest readings. Refreshed at most about once a second, so the fast glitch
     // redraws don't keep asking the watch for data.
     private var _lastRead as Number = -100000;
-    private var _steps as Number? = null;
-    private var _goal as Number? = null;
     private var _bpm as Number? = null;
     private var _energy as Number? = null;
     private var _battery as Float? = null;
-    private var _recovery as Number? = null;
+
+    // Day dial state, worked out in refreshReadings().
+    private var _dayState as Number = 0;      // 0 = awake, 1 = just past bedtime, 2 = night
+    private var _dayLeft as Float = 0.0;      // fraction of the waking day still left (0..1)
+    private var _secLeft as Number = 0;       // seconds until bedtime (awake)
+    private var _secPast as Number = 0;       // seconds since bedtime (just past bedtime)
+    private var _wakeSec as Number = DEFAULT_WAKE_SEC;
+    private var _dayLen as Number = 0;        // length of the waking day, in seconds
+    private var _hourMarks as Array<Number> = []; // which bars mark a full waking hour
 
     // Each ring bar's end points and colour, worked out once (saves maths on every redraw).
     private var _barPts as Array<Array<Number>> = [];  // [innerX, innerY, outerX, outerY] from centre
     private var _barColor as Array<Number> = [];
+    private var _barGlow as Array<Number> = [];  // the darker halo colour for each bar
+    private var _needlePts as Array<Array<Number>> = []; // needle end points for each slot
+    private var _hourPts as Array<Array<Number>> = [];   // inner end of the longer hour-mark bars
 
     function initialize() {
         WatchFace.initialize();
@@ -138,14 +164,19 @@ class NightCityView extends WatchUi.WatchFace {
         // The inner end is the "back" of the bar; the outer end leans ahead (the slant).
         for (var i = 0; i < RING_BARS; i++) {
             var t = i.toFloat() / (RING_BARS - 1);
-            var inner = RING_BAR_IN_START + (RING_BAR_IN_END - RING_BAR_IN_START) * t;
+            var inner = RING_BAR_IN;
             var deg = 90.0 - (i + 0.5) * 360.0 / RING_BARS;
             var aIn = Math.toRadians(deg);
             var aOut = Math.toRadians(deg - RING_BAR_SLANT);
             _barPts.add([(inner * Math.cos(aIn)).toNumber(), -(inner * Math.sin(aIn)).toNumber(),
                          (RING_BAR_OUT * Math.cos(aOut)).toNumber(), -(RING_BAR_OUT * Math.sin(aOut)).toNumber()]);
-            _barColor.add((t < 0.5) ? blend(COLOR_RING_START, COLOR_RING_MID, t * 2.0)
-                                    : blend(COLOR_RING_MID, COLOR_RING_END, (t - 0.5) * 2.0));
+            var color = (t < 0.5) ? blend(COLOR_RING_START, COLOR_RING_MID, t * 2.0)
+                                  : blend(COLOR_RING_MID, COLOR_RING_END, (t - 0.5) * 2.0);
+            _barColor.add(color);
+            _barGlow.add(blend(color, 0x000000, RING_GLOW_DIM));
+            _needlePts.add([(RING_NEEDLE_IN * Math.cos(aIn)).toNumber(), -(RING_NEEDLE_IN * Math.sin(aIn)).toNumber(),
+                            (RING_BAR_OUT * Math.cos(aOut)).toNumber(), -(RING_BAR_OUT * Math.sin(aOut)).toNumber()]);
+            _hourPts.add([(RING_HOUR_IN * Math.cos(aIn)).toNumber(), -(RING_HOUR_IN * Math.sin(aIn)).toNumber()]);
         }
     }
 
@@ -251,13 +282,13 @@ class NightCityView extends WatchUi.WatchFace {
         drawSkyline(dc, w, h);
         refreshReadings();
 
-        drawStepRing(dc, cx, cy, ringFraction());
+        drawDayDial(dc, cx, cy, ringFraction());
         drawSpacedText(dc, cx, Y_HEADER, _fontSmall, "NIGHT CITY OS // 265", 1, COLOR_MAGENTA);
         drawDate(dc, cx);
         drawTime(dc, cx, g);
         drawHeartLine(dc, cx);
         drawStats(dc, cx, _bpm, _energy, _battery);
-        drawRecovery(dc, cx, _recovery);
+        drawBedLine(dc, cx);
 
         // Seconds mode: each normal once-a-second redraw uses up one glitch frame.
         if (GLITCH_MODE == GLITCH_SECONDS && _glitchLeft > 0) {
@@ -307,20 +338,58 @@ class NightCityView extends WatchUi.WatchFace {
             return;
         }
         _lastRead = now;
-        _steps = null;
-        _goal = null;
-        _recovery = null;
-        var activity = ActivityMonitor.getInfo();
-        if (activity != null) {
-            _steps = activity.steps;
-            _goal = activity.stepGoal;
-            if (activity has :timeToRecovery) {
-                _recovery = activity.timeToRecovery;
-            }
-        }
+        refreshDay();
         _bpm = readHeartRate();
         _energy = readBodyBattery();
         _battery = System.getSystemStats().battery;
+    }
+
+    // Work out where we are in the waking day, using the sleep schedule from
+    // Garmin Connect (or 07:00-23:00 if none is set). Handles bedtimes after midnight.
+    function refreshDay() as Void {
+        var wake = DEFAULT_WAKE_SEC;
+        var bed = DEFAULT_BED_SEC;
+        var profile = UserProfile.getProfile();
+        if (profile != null) {
+            if ((profile has :wakeTime) && profile.wakeTime != null) {
+                wake = profile.wakeTime.value();
+            }
+            if ((profile has :sleepTime) && profile.sleepTime != null) {
+                bed = profile.sleepTime.value();
+            }
+        }
+        var clock = System.getClockTime();
+        var now = clock.hour * 3600 + clock.min * 60 + clock.sec;
+
+        var dayLen = wrapDay(bed - wake);       // waking hours, e.g. 16 h
+        if (dayLen == 0) {
+            dayLen = 86400;
+        }
+        var sinceWake = wrapDay(now - wake);    // how long since you woke up
+        if (dayLen != _dayLen || wake != _wakeSec) {
+            _dayLen = dayLen;
+            _wakeSec = wake;
+            // A longer bar at every full waking hour.
+            _hourMarks = [];
+            for (var h = 1; h * 3600 < dayLen; h++) {
+                _hourMarks.add((h * 3600.0 / dayLen * RING_BARS + 0.5).toNumber());
+            }
+        }
+
+        if (sinceWake < dayLen) {
+            _dayState = 0;
+            _secLeft = dayLen - sinceWake;
+            _dayLeft = _secLeft.toFloat() / dayLen;
+        } else {
+            _secPast = sinceWake - dayLen;
+            _dayState = (_secPast < PAST_BED_WINDOW) ? 1 : 2;
+            _dayLeft = 0.0;
+        }
+    }
+
+    // Keep a number of seconds inside one day (0 to 86399), wrapping round midnight.
+    function wrapDay(sec as Number) as Number {
+        return ((sec % 86400) + 86400) % 86400;
     }
 
     // Garmin's Body Battery (0-100 energy score), from the most recent stored sample.
@@ -335,17 +404,11 @@ class NightCityView extends WatchUi.WatchFace {
         return null;
     }
 
-    // How full the step ring should look right now (0.0 to 1.0).
-    // Normally that's today's steps / goal. Just after a wrist raise it plays the
-    // speedometer sweep: up to full, then back down to the real value.
+    // How much of the dial should look lit right now (0.0 to 1.0).
+    // Normally that's the fraction of the waking day still left. Just after a wrist
+    // raise it plays the speedometer sweep: up to full, then back down to the real value.
     function ringFraction() as Float {
-        var actual = 0.0;
-        if (_steps != null && _goal != null && _goal > 0 && _steps > 0) {
-            actual = _steps.toFloat() / _goal;
-            if (actual > 1.0) {
-                actual = 1.0;
-            }
-        }
+        var actual = _dayLeft;
         if (GLITCH_MODE != GLITCH_BURST || _glitchLeft <= 0) {
             return actual;
         }
@@ -436,18 +499,60 @@ class NightCityView extends WatchUi.WatchFace {
         return (r << 16) | (g << 8) | bl;
     }
 
-    // The step ring, drawn like a car tachometer: lit bars in their gradient colour,
-    // unlit bars in the dim track colour.
-    function drawStepRing(dc as Graphics.Dc, cx as Number, cy as Number, fraction as Float) as Void {
-        var lit = (fraction * RING_BARS + 0.5).toNumber();
-        if (fraction > 0.0 && lit == 0) {
-            lit = 1; // any steps at all light the first bar
+    // The day dial as a neon gauge. "left" is the fraction of the waking day remaining:
+    // the needle sits where "now" is, and every bar from there round to bedtime (back
+    // at 12 o'clock) is lit. Order: rim, halos, bars, hour marks, then the needle on top.
+    function drawDayDial(dc as Graphics.Dc, cx as Number, cy as Number, left as Float) as Void {
+        var first = ((1.0 - left) * RING_BARS + 0.5).toNumber(); // first bar still ahead of "now"
+        if (left > 0.0 && first >= RING_BARS) {
+            first = RING_BARS - 1; // a few minutes left still lights the last bar
         }
+        var anyLit = left > 0.0;
+
+        // Thin glowing rim at the very edge.
+        dc.setPenWidth(2);
+        dc.setColor(COLOR_RING_RIM, Graphics.COLOR_TRANSPARENT);
+        dc.drawCircle(cx, cy, RING_RIM_RADIUS);
+
+        // Neon halos behind the lit bars.
+        if (anyLit) {
+            dc.setPenWidth(RING_GLOW_WIDTH);
+            for (var i = first + 1; i < RING_BARS; i++) {
+                var b = _barPts[i];
+                dc.setColor(_barGlow[i], Graphics.COLOR_TRANSPARENT);
+                dc.drawLine(cx + b[0], cy + b[1], cx + b[2], cy + b[3]);
+            }
+        }
+
+        // The bars: gradient colour still ahead of "now", dim track colour already passed.
         dc.setPenWidth(RING_BAR_WIDTH);
         for (var i = 0; i < RING_BARS; i++) {
-            dc.setColor((i < lit) ? _barColor[i] : COLOR_TRACK, Graphics.COLOR_TRANSPARENT);
+            dc.setColor((anyLit && i > first) ? _barColor[i] : COLOR_TRACK, Graphics.COLOR_TRANSPARENT);
             var b = _barPts[i];
             dc.drawLine(cx + b[0], cy + b[1], cx + b[2], cy + b[3]);
+        }
+
+        // Hour marks: extend those bars a little further in, in the same colour.
+        for (var k = 0; k < _hourMarks.size(); k++) {
+            var i = _hourMarks[k];
+            if (i < 0 || i >= RING_BARS) {
+                continue;
+            }
+            var b = _barPts[i];
+            var h = _hourPts[i];
+            dc.setColor((anyLit && i > first) ? _barColor[i] : COLOR_TRACK, Graphics.COLOR_TRANSPARENT);
+            dc.drawLine(cx + h[0], cy + h[1], cx + b[0], cy + b[1]);
+        }
+
+        // The needle ("now"): a pink glow with a white-hot bar on top.
+        if (anyLit) {
+            var n = _needlePts[first];
+            dc.setPenWidth(RING_GLOW_WIDTH);
+            dc.setColor(COLOR_NEEDLE_GLOW, Graphics.COLOR_TRANSPARENT);
+            dc.drawLine(cx + n[0], cy + n[1], cx + n[2], cy + n[3]);
+            dc.setPenWidth(RING_BAR_WIDTH - 1);
+            dc.setColor(COLOR_NEEDLE, Graphics.COLOR_TRANSPARENT);
+            dc.drawLine(cx + n[0], cy + n[1], cx + n[2], cy + n[3]);
         }
         dc.setPenWidth(1);
     }
@@ -565,11 +670,39 @@ class NightCityView extends WatchUi.WatchFace {
         }
     }
 
-    // "RCV 18H": hours until recovered from the last workout, small and muted.
-    function drawRecovery(dc as Graphics.Dc, cx as Number, hours as Number?) as Void {
-        var text = "RCV " + ((hours == null) ? "--" : hours.toString() + "H");
-        dc.setColor(COLOR_MUTED, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, Y_RECOVERY, _fontSmall, text, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+    // The line under the stats:
+    //   awake          "BED IN 6H 40M"   (turns magenta in the last 2 hours)
+    //   past bedtime   "PAST BED +0H 25M" (magenta)
+    //   night          "WAKE 07:00"
+    function drawBedLine(dc as Graphics.Dc, cx as Number) as Void {
+        var text;
+        var color = COLOR_MUTED;
+        if (_dayState == 0) {
+            text = "BED IN " + hoursMinutes(_secLeft);
+            if (_secLeft < BED_SOON_SEC) {
+                color = COLOR_MAGENTA;
+            }
+        } else if (_dayState == 1) {
+            text = "PAST BED +" + hoursMinutes(_secPast);
+            color = COLOR_MAGENTA;
+        } else {
+            var hour = _wakeSec / 3600;
+            var min = (_wakeSec % 3600) / 60;
+            if (!System.getDeviceSettings().is24Hour) {
+                hour = hour % 12;
+                if (hour == 0) {
+                    hour = 12;
+                }
+            }
+            text = "WAKE " + hour.format("%02d") + ":" + min.format("%02d");
+        }
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(cx, Y_BEDLINE, _fontSmall, text, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+    }
+
+    // 24000 seconds -> "6H 40M"
+    function hoursMinutes(sec as Number) as String {
+        return (sec / 3600).toString() + "H " + ((sec % 3600) / 60).toString() + "M";
     }
 }
 

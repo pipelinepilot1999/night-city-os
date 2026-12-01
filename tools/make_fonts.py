@@ -18,7 +18,7 @@ SRC = os.path.join(HERE, "..", "fonts-src")
 OUT = os.path.join(HERE, "..", "resources", "fonts")
 
 DIGITS = "0123456789:"
-TEXT = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:%/,- "
+TEXT = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:%/,-+ "
 
 # name, source file, weight (for the variable time font), pixel size, characters,
 # and how much to squeeze each character sideways (1.0 = not at all).
