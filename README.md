@@ -1,6 +1,11 @@
-# Night City OS
+# DAYBURN
 
-An original cyberpunk watch face for the Garmin Forerunner 265.
+An original neon-cyberpunk watch face for Garmin watches that shows how many waking
+hours you have left before bed. (Developed under the working name "Night City OS".)
+
+Supported: Forerunner 265, Venu 2 / 2 Plus, epix (Gen 2) / Pro 47mm, fēnix 8 43mm,
+fēnix 9 / 9 Pro 43mm, fēnix E, Instinct 3 AMOLED 50mm, D2 Air X10, D2 Mach 1,
+Approach S72 43mm (every Garmin with a 416x416 round AMOLED screen and Connect IQ 5+).
 
 ## What's on the face
 
@@ -50,8 +55,9 @@ SDK=$(cat "$HOME/Library/Application Support/Garmin/ConnectIQ/current-sdk.cfg")
 ## Install on the watch
 
 1. Plug the watch into the Mac with its USB cable.
-2. Copy `bin/NightCityOS.prg` into the watch's `GARMIN/APPS/` folder.
-3. Unplug, then pick "Night City OS" from the watch's watch-face list.
+2. Copy `bin/NightCityOS.prg` into the watch's `GARMIN/Apps/` folder. The watch uses MTP,
+   so on a Mac use OpenMTP (`brew install --cask openmtp`).
+3. Unplug, then pick "DAYBURN" from the watch's watch-face list.
 
 The developer key lives in `~/.garmin-keys/`, outside this project. Never commit it.
 
@@ -66,3 +72,13 @@ changing a font size:
 ```bash
 python3 tools/make_fonts.py
 ```
+
+## Connect IQ Store
+
+```bash
+"$SDK/bin/monkeyc" -e -r -f monkey.jungle -o bin/DAYBURN.iq -y ~/.garmin-keys/developer_key.der
+```
+
+Upload `bin/DAYBURN.iq` on the Connect IQ developer site. Listing text, the 500x500 icon
+and screenshots are in `store-assets/`. `tools/make_icon.py` redraws the icons.
+Every update must be signed with the same developer key, so keep a backup of it.

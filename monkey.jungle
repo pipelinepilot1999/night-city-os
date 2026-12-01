@@ -1,1 +1,6 @@
 project.manifest = manifest.xml
+
+# These watches use a 70x70 app icon instead of 60x60; resources-icon70 overrides it.
+venu2.resourcePath = $(venu2.resourcePath);resources-icon70
+venu2plus.resourcePath = $(venu2plus.resourcePath);resources-icon70
+d2airx10.resourcePath = $(d2airx10.resourcePath);resources-icon70

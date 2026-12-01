@@ -1,9 +1,22 @@
 <?xml version="1.0"?>
-<!-- Tells the watch what this app is: a watch face, for the Forerunner 265. -->
+<!-- Tells the watch what this app is: the DAYBURN watch face, for the Forerunner 265 and
+     other Garmin watches with the same 416x416 round AMOLED screen. -->
 <iq:manifest xmlns:iq="http://www.garmin.com/xml/connectiq" version="3">
     <iq:application id="dcaf343e1df84db39acd41b577a8cdc3" type="watchface" name="@Strings.AppName" entry="NightCityApp" launcherIcon="@Drawables.LauncherIcon" minApiLevel="4.2.0">
         <iq:products>
+            <iq:product id="approachs7243mm"/>
+            <iq:product id="d2airx10"/>
+            <iq:product id="d2mach1"/>
+            <iq:product id="epix2"/>
+            <iq:product id="epix2pro47mm"/>
+            <iq:product id="fenix843mm"/>
+            <iq:product id="fenix943mm"/>
+            <iq:product id="fenix9pro43mm"/>
+            <iq:product id="fenixe"/>
             <iq:product id="fr265"/>
+            <iq:product id="instinct3amoled50mm"/>
+            <iq:product id="venu2"/>
+            <iq:product id="venu2plus"/>
         </iq:products>
         <iq:permissions>
             <!-- Needed to read the sleep schedule (bed and wake times) for the day dial. -->
