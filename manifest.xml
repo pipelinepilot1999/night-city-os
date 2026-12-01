@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<!-- Tells the watch what this app is: a watch face, for the Forerunner 265. -->
+<iq:manifest xmlns:iq="http://www.garmin.com/xml/connectiq" version="3">
+    <iq:application id="dcaf343e1df84db39acd41b577a8cdc3" type="watchface" name="@Strings.AppName" entry="NightCityApp" launcherIcon="@Drawables.LauncherIcon" minApiLevel="4.2.0">
+        <iq:products>
+            <iq:product id="fr265"/>
+        </iq:products>
+        <iq:permissions/>
+        <iq:languages>
+            <iq:language>eng</iq:language>
+        </iq:languages>
+        <iq:barrels/>
+    </iq:application>
+</iq:manifest>
