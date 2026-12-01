@@ -3,6 +3,12 @@
 // Phase 2: the full layout with LIVE readings from the watch.
 // Any reading the watch can't give us right now is shown as "--" instead of crashing.
 //
+// Two modes:
+//   * Raised wrist (high power): the full design below.
+//   * Always-on (low power, wrist down): only dim thin time + tiny battery, on pure
+//     black, nudged a few pixels every minute. This protects the AMOLED screen from
+//     burn-in (Garmin's rule: under 10% of the screen's brightness).
+//
 // Everything is drawn in layers, back to front:
 //   scanlines -> skyline -> step ring -> header -> date -> time -> heart line -> stats -> steps
 import Toybox.Activity;
@@ -26,6 +32,8 @@ const COLOR_MUTED    = 0x8A93A6; // quiet text
 const COLOR_SKYLINE  = 0x2A0F33; // city silhouette
 const COLOR_TRACK    = 0x2A1030; // empty part of the step ring
 const COLOR_SCANLINE = 0x0D0E16; // faint horizontal lines
+const COLOR_AOD_TIME = 0x1FA9BD; // always-on time: a dimmer cyan
+const COLOR_AOD_TEXT = 0x4A5263; // always-on battery text: very dim grey
 
 // ---------------------------------------------------------------------------
 // LAYOUT — positions in pixels on the 416 x 416 screen.
@@ -49,6 +57,13 @@ const SIZE_DATE   = 24;
 const SIZE_STATS  = 23;
 const SIZE_STEPS  = 19;
 
+// Always-on mode
+const SIZE_AOD_TIME  = 76;  // thin condensed digits
+const SIZE_AOD_SMALL = 18;
+const Y_AOD_TIME     = 196;
+const Y_AOD_PWR      = 250;
+const AOD_SHIFT_STEP = 4;   // pixels per nudge; time wanders up to 8 px from centre
+
 
 class NightCityView extends WatchUi.WatchFace {
     // The small-text fonts, loaded once when the face starts.
@@ -56,6 +71,11 @@ class NightCityView extends WatchUi.WatchFace {
     private var _fontDate   as Graphics.FontType = Graphics.FONT_XTINY;
     private var _fontStats  as Graphics.FontType = Graphics.FONT_XTINY;
     private var _fontSteps  as Graphics.FontType = Graphics.FONT_XTINY;
+    private var _fontAodTime  as Graphics.FontType = Graphics.FONT_NUMBER_MEDIUM;
+    private var _fontAodSmall as Graphics.FontType = Graphics.FONT_XTINY;
+
+    // True while the wrist is down and the watch is in always-on (low power) mode.
+    private var _sleeping as Boolean = false;
 
     function initialize() {
         WatchFace.initialize();
@@ -68,6 +88,19 @@ class NightCityView extends WatchUi.WatchFace {
         _fontDate   = loadFont("RobotoCondensedRegular", SIZE_DATE);
         _fontStats  = loadFont("RobotoCondensedRegular", SIZE_STATS);
         _fontSteps  = loadFont("RobotoCondensedRegular", SIZE_STEPS);
+        _fontAodTime  = loadFont("RobotoCondensedRegular", SIZE_AOD_TIME);
+        _fontAodSmall = loadFont("RobotoCondensedRegular", SIZE_AOD_SMALL);
+    }
+
+    // The watch calls these when you lower / raise your wrist.
+    function onEnterSleep() as Void {
+        _sleeping = true;
+        WatchUi.requestUpdate();
+    }
+
+    function onExitSleep() as Void {
+        _sleeping = false;
+        WatchUi.requestUpdate();
     }
 
     function loadFont(face as String, size as Number) as Graphics.FontType {
@@ -81,6 +114,11 @@ class NightCityView extends WatchUi.WatchFace {
         var h = dc.getHeight();
         var cx = w / 2;
         var cy = h / 2;
+
+        if (_sleeping) {
+            drawAlwaysOn(dc, cx);
+            return;
+        }
 
         // Wipe the screen to the background colour.
         dc.setColor(COLOR_BG, COLOR_BG);
@@ -107,6 +145,40 @@ class NightCityView extends WatchUi.WatchFace {
         drawHeartLine(dc, cx);
         drawStats(dc, cx, bpm, battery, messages);
         drawSteps(dc, cx, steps, goal);
+    }
+
+    // ALWAYS-ON VIEW. Pure black, thin dim time, tiny battery. Nothing else.
+    // The whole block moves to one of 25 spots (a 5 x 5 grid, 4 px apart)
+    // depending on the minute, so no pixel stays lit in the same place.
+    function drawAlwaysOn(dc as Graphics.Dc, cx as Number) as Void {
+        dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_BLACK);
+        dc.clear();
+
+        var clock = System.getClockTime();
+        var dx = (clock.min % 5 - 2) * AOD_SHIFT_STEP;
+        var dy = ((clock.min / 5) % 5 - 2) * AOD_SHIFT_STEP;
+        var just = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
+
+        dc.setColor(COLOR_AOD_TIME, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(cx + dx, Y_AOD_TIME + dy, _fontAodTime, timeString(), just);
+
+        var battery = System.getSystemStats().battery;
+        dc.setColor(COLOR_AOD_TEXT, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(cx + dx, Y_AOD_PWR + dy, _fontAodSmall,
+            "PWR " + ((battery == null) ? "--" : orDashes(battery) + "%"), just);
+    }
+
+    // "HH:MM", following the watch's 12/24-hour setting.
+    function timeString() as String {
+        var clock = System.getClockTime();
+        var hour = clock.hour;
+        if (!System.getDeviceSettings().is24Hour) {
+            hour = hour % 12;
+            if (hour == 0) {
+                hour = 12;
+            }
+        }
+        return hour.format("%02d") + ":" + clock.min.format("%02d");
     }
 
     // Current heart rate. First asks for the live reading; if there isn't one
@@ -226,15 +298,7 @@ class NightCityView extends WatchUi.WatchFace {
     // The big time with a fake "chromatic glitch": a magenta copy nudged left,
     // a teal copy nudged right, then the real cyan time on top.
     function drawTime(dc as Graphics.Dc, cx as Number) as Void {
-        var clock = System.getClockTime();
-        var hour = clock.hour;
-        if (!System.getDeviceSettings().is24Hour) {
-            hour = hour % 12;
-            if (hour == 0) {
-                hour = 12;
-            }
-        }
-        var text = hour.format("%02d") + ":" + clock.min.format("%02d");
+        var text = timeString();
         var font = Graphics.FONT_NUMBER_HOT;
         var just = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
 
