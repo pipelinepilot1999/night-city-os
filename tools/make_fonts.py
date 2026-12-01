@@ -31,7 +31,7 @@ FONTS = [
     ("neon_aod",   "Orbitron.ttf",      400, 62,  DIGITS, 0.82),  # thin always-on time
     ("term_small", "ShareTechMono.ttf", None, 20, TEXT,   1.0),   # header, steps, always-on battery
     ("term_med",   "ShareTechMono.ttf", None, 22, TEXT,   1.0),   # date
-    ("neon_mid",   "Orbitron.ttf",      700, 46,  "0123456789:HM+ ", 0.82),  # big "6H 40M" bedtime readout
+    ("neon_mid",   "Orbitron.ttf",      700, 36,  "0123456789:HM+ ", 0.82),  # "6H 40M" bedtime readout
 ]
 
 PAD = 2  # empty pixels around every character so they don't bleed into each other

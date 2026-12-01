@@ -76,9 +76,9 @@ const GLITCH_SHIFT = 3;    // how far the magenta/teal copies sit from the real 
 const CITY_BASE    = 352;  // street level of the rooftop city along the bottom
 const Y_PWR        = 62;   // battery reading, between the top of the dial and the date
 const LOW_BATTERY  = 20;   // below this %, the battery number turns magenta
-const Y_BED_LABEL  = 242;  // small "BED IN" label, under the time
-const Y_BED_VALUE  = 270;  // big "6H 40M" readout
-const BED_BRACKET_GAP = 16; // space between the readout and its angled brackets
+const Y_BED_LABEL  = 238;  // small "BED IN" label, under the time
+const Y_BED_VALUE  = 261;  // "6H 40M" readout
+const BED_BRACKET_GAP = 11; // space between the readout and its angled brackets
 
 // Day dial schedule. Used only if no sleep schedule is set in Garmin Connect.
 const DEFAULT_WAKE_SEC = 7 * 3600;   // 07:00
@@ -902,7 +902,7 @@ class NightCityView extends WatchUi.WatchFace {
             color = COLOR_MUTED;
         }
 
-        drawSpacedText(dc, cx, Y_BED_LABEL, _fontSmall, label, 3, (color == COLOR_MUTED) ? COLOR_MUTED : COLOR_MAGENTA);
+        drawSpacedText(dc, cx, Y_BED_LABEL, _fontSmall, label, 2, (color == COLOR_MUTED) ? COLOR_MUTED : COLOR_MAGENTA);
 
         var just = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
         dc.setColor(color, Graphics.COLOR_TRANSPARENT);
@@ -910,11 +910,11 @@ class NightCityView extends WatchUi.WatchFace {
 
         // Angled brackets either side, like a HUD readout: < 6H 40M >
         var half = dc.getTextWidthInPixels(value, _fontBed) / 2 + BED_BRACKET_GAP;
-        dc.setPenWidth(3);
+        dc.setPenWidth(2);
         for (var side = -1; side <= 1; side += 2) {
             var x = cx + side * half;
-            dc.drawLine(x, Y_BED_VALUE - 16, x + side * 8, Y_BED_VALUE);
-            dc.drawLine(x + side * 8, Y_BED_VALUE, x, Y_BED_VALUE + 16);
+            dc.drawLine(x, Y_BED_VALUE - 11, x + side * 6, Y_BED_VALUE);
+            dc.drawLine(x + side * 6, Y_BED_VALUE, x, Y_BED_VALUE + 11);
         }
         dc.setPenWidth(1);
     }
