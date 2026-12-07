@@ -17,7 +17,6 @@
 // Extras: four colour themes (THEMES below), a new city skyline every day, a night
 // mode after bedtime (lit windows, moon, runner sitting on a roof) and a 10K neon
 // sign + victory jumps once you reach 10,000 steps.
-import Toybox.Activity;
 import Toybox.ActivityMonitor;
 import Toybox.Application;
 import Toybox.Graphics;
@@ -190,11 +189,6 @@ const COLOR_DAWN  = 0xFF7A3D;
 // Low battery: below this %, the city's windows go dark one by one and the billboard flashes LOW PWR.
 const LOW_BATTERY_CITY = 15;
 // Flying car on wrist raise: crosses the sky at this height, this far either side of centre.
-const CAR_Y = 320;
-const CAR_SPAN = 135;
-// Billboard on the building fronts: cycles messages / heart rate / alarm every 3 seconds.
-const BILLBOARD_Y = 372;
-const BILLBOARD_SEC = 3;
 // Workout glow: this many vigorous minutes today gives the runner a headband and neon trail.
 const WORKOUT_VIGOROUS_MIN = 10;
 // Streak tower: one light per day in a row at 10,000+ steps (the watch keeps 7 days of history).
@@ -285,10 +279,7 @@ class NightCityView extends WatchUi.WatchFace {
     private var _pumpkinIdx as Number = 0;     // Halloween pumpkin roof
 
     // Extra readings for the live city.
-    private var _hr as Number? = null;         // current heart rate
     private var _workout as Boolean = false;   // worked out today?
-    private var _notifs as Number = 0;
-    private var _alarms as Number = 0;
     private var _weather as Number = WX_NONE;
     private var _weatherAt as Number = -10000000;
     private var _streak as Number = 0;
@@ -639,23 +630,15 @@ class NightCityView extends WatchUi.WatchFace {
         _moonPhase = p - p.toNumber();
     }
 
-    // Heart rate, workout, notifications, alarms, weather (every 10 min) and the 10K streak
+    // Workout, weather (every 10 min) and the 10K streak
     // (every hour, or when today's goal is reached). Anything missing just switches its extra off.
     function refreshExtras() as Void {
-        _hr = null;
-        var act = Activity.getActivityInfo();
-        if (act != null && act.currentHeartRate != null) {
-            _hr = act.currentHeartRate;
-        }
         _workout = false;
         var info = ActivityMonitor.getInfo();
         if (info != null && (info has :activeMinutesDay) && info.activeMinutesDay != null) {
             var vig = info.activeMinutesDay.vigorous;
             _workout = vig != null && vig >= WORKOUT_VIGOROUS_MIN;
         }
-        var ds = System.getDeviceSettings();
-        _notifs = (ds.notificationCount == null) ? 0 : ds.notificationCount;
-        _alarms = (ds.alarmCount == null) ? 0 : ds.alarmCount;
 
         var now = System.getTimer();
         if (now - _weatherAt > WEATHER_EVERY_MS) {
@@ -1055,16 +1038,8 @@ class NightCityView extends WatchUi.WatchFace {
         if (newYear) {
             drawFireworks(dc, cx, now);
         }
-        if (anim) {
-            drawCar(dc, cx, now);
-        }
 
-        // Antenna lights blink at your heart rate during the wrist-raise animation.
-        var tipOn = true;
-        if (anim && _hr != null && _hr > 30) {
-            var period = 60000 / _hr;
-            tipOn = (now % period) < period * 35 / 100;
-        }
+        var tipOn = true;   // antenna tip lights stay on
         // Low battery: only this share of the windows stays lit.
         var winFrac = low ? _battery / LOW_BATTERY_CITY : 1.0;
 
@@ -1103,7 +1078,6 @@ class NightCityView extends WatchUi.WatchFace {
         if (halloween) {
             drawPumpkin(dc, left + _pumpkinIdx * pitch + bw / 2, roofs[_pumpkinIdx]);
         }
-        drawBillboard(dc, cx, low, anim);
 
         if (night) {
             // Sitting on the right-hand edge of his roof, legs over the side.
@@ -1149,7 +1123,7 @@ class NightCityView extends WatchUi.WatchFace {
     //   night:   scattered windows lit in warm and neon colours
     //   bare:    skip the rooftop extras (a sign or pumpkin sits on this roof)
     //   winFrac: share of windows still lit (low battery blackout), 1.0 = all
-    //   tipOn:   antenna / spire tip light on (blinks with your heart rate on wrist raise)
+    //   tipOn:   antenna / spire tip light on 
     //   streak:  if above 0, this is the streak tower: a mast with that many lights
     function drawBuilding(dc as Graphics.Dc, x0 as Number, bw as Number, roof as Number,
                           style as Number, edge as Number, windows as Number,
@@ -1286,30 +1260,6 @@ class NightCityView extends WatchUi.WatchFace {
         }
     }
 
-    // Wrist raise: a little neon hover-car zipping across the sky behind the buildings.
-    function drawCar(dc as Graphics.Dc, cx as Number, now as Number) as Void {
-        var t = (now - _glitchStartedAt).toFloat() / WALK_ANIM_MS;
-        if (t < 0.0 || t > 1.0) {
-            return;
-        }
-        var x = cx - CAR_SPAN + (2 * CAR_SPAN * t).toNumber();
-        var y = CAR_Y + (2 * Math.sin(t * 12.0)).toNumber();
-        dc.setPenWidth(1);
-        dc.setColor(blend(_cPri, 0x000000, 0.45), Graphics.COLOR_TRANSPARENT);
-        dc.drawLine(x - 6, y + 4, x + 6, y + 4);                    // underglow
-        dc.setColor(COLOR_BG, Graphics.COLOR_TRANSPARENT);
-        dc.fillRectangle(x - 8, y - 1, 16, 4);                      // body
-        dc.setColor(_cAcc, Graphics.COLOR_TRANSPARENT);
-        dc.drawRectangle(x - 8, y - 1, 16, 4);
-        dc.drawLine(x - 4, y - 1, x - 2, y - 4);                    // cabin
-        dc.drawLine(x - 2, y - 4, x + 3, y - 4);
-        dc.drawLine(x + 3, y - 4, x + 5, y - 1);
-        dc.setColor(COLOR_LAMP, Graphics.COLOR_TRANSPARENT);
-        dc.fillRectangle(x + 8, y, 2, 2);                           // headlight
-        dc.setColor(blend(COLOR_LAMP, 0x000000, 0.6), Graphics.COLOR_TRANSPARENT);
-        dc.drawLine(x + 10, y + 1, x + 18, y + 2);                  // beam
-    }
-
     // Snow on every rooftop (snowy weather, and all of December).
     function drawSnowCaps(dc as Graphics.Dc, left as Number, pitch as Number, bw as Number) as Void {
         dc.setPenWidth(2);
@@ -1407,39 +1357,6 @@ class NightCityView extends WatchUi.WatchFace {
         dc.setColor(COLOR_BG, Graphics.COLOR_TRANSPARENT);
         dc.fillRectangle(xm - 2, roof - 5, 1, 1);                   // carved eyes
         dc.fillRectangle(xm + 1, roof - 5, 1, 1);
-    }
-
-    // A neon billboard across the building fronts, cycling every 3 seconds between
-    // messages waiting, heart rate and whether an alarm is set. With the battery under 15%
-    // it shows a flickering "LOW PWR" instead.
-    function drawBillboard(dc as Graphics.Dc, cx as Number, low as Boolean, anim as Boolean) as Void {
-        var item = (System.getClockTime().sec / BILLBOARD_SEC) % 3;
-        var text;
-        var on = true;
-        if (low) {
-            text = "LOW PWR";
-            on = !anim || rnd(3) != 0;
-        } else if (item == 0) {
-            text = "MSG " + _notifs;
-        } else if (item == 1) {
-            text = "HR " + ((_hr == null) ? "--" : _hr.toString());
-        } else {
-            text = "ALM " + ((_alarms > 0) ? "ON" : "OFF");
-        }
-        var w = dc.getTextWidthInPixels(text, _fontSmall) + 8;
-        var h = 16;
-        var top = BILLBOARD_Y - h / 2;
-        var tube = on ? _cAcc : blend(_cAcc, 0x000000, 0.7);
-        dc.setPenWidth(1);
-        dc.setColor(COLOR_BG, Graphics.COLOR_TRANSPARENT);
-        dc.fillRectangle(cx - w / 2, top, w, h);
-        dc.setColor(blend(tube, 0x000000, 0.5), Graphics.COLOR_TRANSPARENT);
-        dc.drawRectangle(cx - w / 2 - 1, top - 1, w + 2, h + 2);
-        dc.setColor(tube, Graphics.COLOR_TRANSPARENT);
-        dc.drawRectangle(cx - w / 2, top, w, h);
-        dc.setColor(low ? (on ? _cAcc : blend(_cAcc, 0x000000, 0.6)) : _cPri, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, BILLBOARD_Y, _fontSmall, text,
-            Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 
     // Night mode: the runner sitting on the edge of a roof at (x, roof), facing right,

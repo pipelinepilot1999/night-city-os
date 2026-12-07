@@ -21,7 +21,7 @@ THE ROOFTOP CITY
 Ten neon buildings rise along the bottom of the screen, one for every 1,000 steps. They light up magenta, then violet, blue and cyan as you head for 10,000. When you raise your wrist, a tiny runner sprints across the rooftops to where your step count is.
 
 NIGHT MODE
-From one hour before bedtime, the city goes to sleep: windows light up in amber and neon, a crescent moon rises, and the runner sits on the edge of his roof.
+From one hour before bedtime, the city goes to sleep: windows light up in amber and neon, the moon rises, and the runner sits on the edge of his roof.
 
 10K CELEBRATION
 Reach 10,000 steps and a neon "10K" sign appears on the tallest building, and the runner does two victory jumps when you raise your wrist.
@@ -36,10 +36,7 @@ LIVE CITY
 - Weather: rain, snow or fog falls over the skyline when it's happening where you are
 - The moon shows tonight's real phase
 - An orange sunrise glow for the first hour after you wake
-- Below 15% battery the city goes dark and the billboard flashes LOW PWR
-- A roadside billboard cycles your messages, heart rate and alarm
-- Rooftop antennas blink with your heartbeat
-- A flying car crosses the sky when you raise your wrist
+- Below 15% battery the city's windows go dark
 - After a hard workout, the runner wears a glowing headband and leaves a neon trail
 - A streak tower grows one light for every day in a row you hit 10,000 steps
 - Seasonal touches: snow in December, fireworks on New Year's Eve, a pumpkin on Halloween
@@ -62,7 +59,7 @@ You can also switch on "Use profile times" to use the sleep times from your watc
 PERMISSIONS
 - User profile: used only when "Use profile times" is on, to read your bedtime and wake time. Nothing leaves your watch.
 
-## What's new (version 1.2.0)
+## What's new (version 1.2.1)
 - Fixed: the face could crash and show the Connect IQ logo when coming back to the watch face
 - Night mode from one hour before bedtime: lit windows, a moon, and the runner resting on a roof
 - 10K celebration: neon sign and victory jumps at 10,000 steps
@@ -70,8 +67,8 @@ PERMISSIONS
 - Four colour themes (Customize on the watch, or in the Connect IQ app)
 - Seconds dot on the rim while your wrist is up
 - Live weather over the city, real moon phase and a sunrise glow
-- Billboard with messages, heart rate and alarm; LOW PWR blackout below 15% battery
-- Heartbeat antennas, flying car, workout headband and trail, 10K streak tower
+- City windows go dark below 15% battery
+- Workout headband and neon trail, 10K streak tower
 - Seasonal touches (December snow, New Year fireworks, Halloween pumpkin)
 - Glitch strength setting: Off, Subtle or Full
 

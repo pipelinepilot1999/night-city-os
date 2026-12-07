@@ -34,10 +34,7 @@ Approach S72 43mm (every Garmin with a 416x416 round AMOLED screen and Connect I
 - **Seconds dot** ticking round the outer rim while the wrist is up.
 - **Live weather** (rain, snow, fog) from the watch's weather data, refreshed every 10 min.
 - **Real moon phase**, and an orange **sunrise glow** for the first hour after wake-up.
-- **Low battery** (under 15%): windows go dark and the billboard flashes `LOW PWR`.
-- **Billboard** by the street cycling `MSG`, `HR` and `ALM ON/OFF` every 3 s.
-- **Heartbeat antennas** blinking at your heart rate.
-- **Flying car** crossing the sky on wrist raise.
+- **Low battery** (under 15%): the city's windows go dark.
 - **Workout glow**: headband and neon trail after 10+ vigorous minutes today.
 - **Streak tower**: one light per day in a row at 10,000 steps (up to 8).
 - **Seasonal**: snow in December, fireworks on New Year's Eve, a pumpkin on Halloween.
