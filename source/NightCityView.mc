@@ -356,9 +356,12 @@ class NightCityView extends WatchUi.WatchFace {
         return (d.year as Number) * 400 + (d.month as Number) * 32 + (d.day as Number);
     }
 
-    // The face has just appeared (e.g. coming back from another screen): glitch.
+    // The face has just appeared (e.g. coming back from another screen).
+    // No glitch here: the face can be shown while the watch is in low-power mode, and
+    // starting a timer then is not allowed (it crashed the face and showed the IQ logo).
+    // The glitch plays on wrist raise instead (onExitSleep), which is always high power.
     function onShow() as Void {
-        startGlitch();
+        WatchUi.requestUpdate();
     }
 
     function onHide() as Void {
@@ -390,8 +393,8 @@ class NightCityView extends WatchUi.WatchFace {
     // Begin a glitch. In burst mode a timer asks for a redraw every 80 ms;
     // in seconds mode we just mark the next 3 normal redraws as glitchy.
     function startGlitch() as Void {
-        if (GLITCH_MODE == GLITCH_OFF) {
-            return;
+        if (GLITCH_MODE == GLITCH_OFF || _sleeping) {
+            return;   // timers are only allowed in high-power mode
         }
         _glitchStartedAt = System.getTimer();
         _animUntil = _glitchStartedAt + WALK_ANIM_MS;
@@ -416,7 +419,7 @@ class NightCityView extends WatchUi.WatchFace {
             _glitchLeft -= 1;
             if (_glitchLeft == 0 && _glitchTimer != null) {
                 _glitchTimer.stop();
-                if (System.getTimer() < _animUntil) {
+                if (!_sleeping && System.getTimer() < _animUntil) {
                     _glitchTimer.start(method(:onGlitchTick), WALK_FRAME_MS, true);
                 }
             }
