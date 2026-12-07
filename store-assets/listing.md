@@ -50,16 +50,13 @@ You can also switch on "Use profile times" to use the sleep times from your watc
 PERMISSIONS
 - User profile: used only when "Use profile times" is on, to read your bedtime and wake time. Nothing leaves your watch.
 
-## What's new (version 1.1.0)
+## What's new (version 1.2.0)
 - Fixed: the face could crash and show the Connect IQ logo when coming back to the watch face
-- New rooftop city: 10 buildings, one per 1,000 steps, with a runner that hops across the roofs when you raise your wrist
 - Night mode from one hour before bedtime: lit windows, a moon, and the runner resting on a roof
 - 10K celebration: neon sign and victory jumps at 10,000 steps
 - A new skyline every day
-- Four colour themes
+- Four colour themes (Customize on the watch, or in the Connect IQ app)
 - Seconds dot on the rim while your wrist is up
-- Bedtime and wake-up settings (default 21:00 / 04:00), editable on the watch under Customize or in the Connect IQ app
-- Bigger, taller clock and a larger BED IN countdown
 
 ## Screenshots (in this folder)
 1. screen_1.jpg: 10,000 steps reached, 10K sign
