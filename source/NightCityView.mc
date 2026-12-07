@@ -162,6 +162,7 @@ const CITY_SHAPES     = 5;
 const STEP_DIM        = 0.72;     // how much darker a not-yet-walked dash is (0 = same, 1 = black)
 const STEP_GOAL       = 10000;    // at this many steps: 10K sign + victory jumps
 const JUMP_HEIGHT     = 12;       // how high the victory jumps go, in pixels
+const NIGHT_LEAD_SEC  = 3600;     // night scene starts 1 hour before bedtime
 const NIGHT_LIT_OF_16 = 7;        // at night, about 7 in 16 windows are lit
 // Moon (night mode), in the gap between the bedtime readout and the rooftops.
 const MOON_DX = 80;  const MOON_Y = 314;  const MOON_R = 8;
@@ -842,14 +843,15 @@ class NightCityView extends WatchUi.WatchFace {
     // The rooftop city and the step runner (1 building = 1,000 steps).
     //   Day:   buildings light up as you walk; after a wrist raise he hops in roof to roof.
     //   10K:   a neon "10K" sign on the tallest roof, and he does two victory jumps.
-    //   Night: (after bedtime) every building has scattered lit windows, a moon is up,
+    //   Night: (from 1 hour before bedtime) every building has scattered lit windows, a moon is up,
     //          and he sits on the edge of his roof. No hopping at night.
     function drawWalker(dc as Graphics.Dc, cx as Number) as Void {
         var left = cx - WALK_LEFT;
         var right = cx + WALK_RIGHT;
         var total = WALK_DASHES * WALK_DASH_STEPS;   // 10,000
         var roofs = _roofs;
-        var night = _dayState != 0;
+        // Night scene from NIGHT_LEAD_SEC before bedtime (20:00 with a 21:00 bedtime) until wake-up.
+        var night = _dayState != 0 || _secLeft <= NIGHT_LEAD_SEC;
         var goal = _steps != null && _steps >= STEP_GOAL;
 
         var done = 0.0;

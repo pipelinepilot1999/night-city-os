@@ -27,7 +27,7 @@ Approach S72 43mm (every Garmin with a 416x416 round AMOLED screen and Connect I
 - **Colour themes**: Cyan/Magenta, Acid Green/Orange, Gold/Purple, Blood Red/White
   (Customize on the watch, or the Connect IQ app).
 - **A new skyline every day**: the date picks today's roof heights and building shapes.
-- **Night mode** after bedtime: scattered lit windows, a crescent moon, and the runner
+- **Night mode** from 1 hour before bedtime (20:00 with the default 21:00 bedtime): scattered lit windows, a crescent moon, and the runner
   sitting on the edge of his roof.
 - **10K celebration**: a neon `10K` sign on the tallest roof, and two victory jumps on
   wrist raise.
