@@ -17,19 +17,19 @@ Approach S72 43mm (every Garmin with a 416x416 round AMOLED screen and Connect I
   goes dim, so the lit stretch is the time left before bed. Longer bars mark each hour.
 - **Bedtime readout**: `BED IN` + a big `6H 40M`, cyan, turning magenta in the last 2 hours.
   After bedtime it shows `PAST BED +0H 25M`; overnight `WAKE AT 04:00`.
-- **Heart line**: a heart-monitor trace. For 10 s after a wrist raise it scrolls and beats
-  at your real heart rate, then goes still.
-- **Skyline** with a neon cyan/magenta roofline, and faint scanlines.
+- **Rooftop city**: 10 buildings along the bottom, one per 1,000 steps, lit magenta →
+  violet → blue → cyan as you head for 10,000. On a wrist raise a small runner sprints
+  across the roofs to your step count. Faint scanlines over everything.
 - **Battery**: `PWR 82%` between the top of the dial and the date; the number turns magenta below 20%.
-- **On wrist raise**: a 2.4 s glitch on the time, and the ring sweeps up to full and back.
+- **On wrist raise**: a 2.4 s glitch on the time while the runner crosses the rooftops.
 
 **Wrist down (always-on, low power)**: black screen, thin dim time, `BED 6H40` and
 `PWR 82%`, nudged a few pixels every minute. Uses under 1% of screen brightness
 (Garmin's AMOLED limit is 10%) and passes the simulator's 24-hour burn-in test.
 
 **Where the data comes from**: bedtime and wake-up come from DAYBURN's own settings
-(default 21:00 and 04:00; editable in the Garmin Connect app once installed from the
-Connect IQ Store). On the Forerunner 265 the profile sleep times a watch face can read
+(default 21:00 and 04:00; editable on the watch under Customize, or in the Garmin
+Connect / Connect IQ app for store installs). On the Forerunner 265 the profile sleep times a watch face can read
 don't follow the sleep schedule, so they're only used if "Use watch profile sleep times"
 is switched on. Steps from the watch's step counter; battery from the watch.
 
@@ -39,7 +39,7 @@ Permissions: `UserProfile` (only used when "Use watch profile sleep times" is on
 DAYBURN → Customize → Bedtime / Wake-up time (30-minute steps) / Use profile times.
 
 Settings worth knowing, all at the top of `source/NightCityView.mc`: colours, positions,
-`GLITCH_MODE` (set to `GLITCH_OFF` to switch the glitch off), `HEART_ANIM_MS`,
+`GLITCH_MODE` (set to `GLITCH_OFF` to switch the glitch off), `WALK_ANIM_MS`,
 `BED_SOON_SEC`, and the default wake/bed times.
 
 ## Build
@@ -83,6 +83,7 @@ python3 tools/make_fonts.py
 "$SDK/bin/monkeyc" -e -r -f monkey.jungle -o bin/DAYBURN.iq -y ~/.garmin-keys/developer_key.der
 ```
 
-Upload `bin/DAYBURN.iq` on the Connect IQ developer site. Listing text, the 500x500 icon
+Upload `bin/DAYBURN.iq` on the Connect IQ developer site (version 1.0.0 approved Dec 2026;
+1.1.0 adds the rooftop city and bedtime settings). Listing text, the 500x500 icon
 and screenshots are in `store-assets/`. `tools/make_icon.py` redraws the icons.
 Every update must be signed with the same developer key, so keep a backup of it.
