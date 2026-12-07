@@ -30,7 +30,7 @@ When your wrist is down, DAYBURN shows only the time, the bedtime countdown and 
 
 SETUP
 Bedtime is 21:00 and wake-up is 04:00 to start with. Change them in 30-minute steps:
-- On the watch: hold the watch face (or hold UP) > Watch Face > DAYBURN > Customize
+- On the watch: hold the watch face (or hold UP), then pick Watch Face, DAYBURN, Customize
 - Or in the Garmin Connect app / Connect IQ app under DAYBURN's settings
 You can also switch on "Use profile times" to use the sleep times from your watch's user profile.
 

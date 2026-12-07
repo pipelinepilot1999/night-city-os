@@ -3,6 +3,11 @@
     <string id="BedTitle">Bedtime</string>
     <string id="WakeTitle">Wake-up time</string>
     <string id="UseProfileTitle">Use watch profile sleep times instead</string>
+    <string id="ThemeTitle">Colour theme</string>
+    <string id="Theme0">Cyan / Magenta</string>
+    <string id="Theme1">Acid Green / Orange</string>
+    <string id="Theme2">Gold / Purple</string>
+    <string id="Theme3">Blood Red / White</string>
     <string id="T0000">00:00</string>
     <string id="T0030">00:30</string>
     <string id="T0060">01:00</string>

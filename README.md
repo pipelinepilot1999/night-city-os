@@ -23,6 +23,16 @@ Approach S72 43mm (every Garmin with a 416x416 round AMOLED screen and Connect I
 - **Battery**: `PWR 82%` between the top of the dial and the date; the number turns magenta below 20%.
 - **On wrist raise**: a 2.4 s glitch on the time while the runner crosses the rooftops.
 
+**Extras**
+- **Colour themes**: Cyan/Magenta, Acid Green/Orange, Gold/Purple, Blood Red/White
+  (Customize on the watch, or the Connect IQ app).
+- **A new skyline every day**: the date picks today's roof heights and building shapes.
+- **Night mode** after bedtime: scattered lit windows, a crescent moon, and the runner
+  sitting on the edge of his roof.
+- **10K celebration**: a neon `10K` sign on the tallest roof, and two victory jumps on
+  wrist raise.
+- **Seconds dot** ticking round the outer rim while the wrist is up.
+
 **Wrist down (always-on, low power)**: black screen, thin dim time, `BED 6H40` and
 `PWR 82%`, nudged a few pixels every minute. Uses under 1% of screen brightness
 (Garmin's AMOLED limit is 10%) and passes the simulator's 24-hour burn-in test.
@@ -36,7 +46,7 @@ is switched on. Steps from the watch's step counter; battery from the watch.
 Permissions: `UserProfile` (only used when "Use watch profile sleep times" is on).
 
 **Changing bedtime on the watch**: touch and hold the watch face (or hold UP) → Watch Face →
-DAYBURN → Customize → Bedtime / Wake-up time (30-minute steps) / Use profile times.
+DAYBURN → Customize → Colour theme / Bedtime / Wake-up time (30-minute steps) / Use profile times.
 
 Settings worth knowing, all at the top of `source/NightCityView.mc`: colours, positions,
 `GLITCH_MODE` (set to `GLITCH_OFF` to switch the glitch off), `WALK_ANIM_MS`,
@@ -46,8 +56,10 @@ Settings worth knowing, all at the top of `source/NightCityView.mc`: colours, po
 
 ```bash
 SDK=$(cat "$HOME/Library/Application Support/Garmin/ConnectIQ/current-sdk.cfg")
-"$SDK/bin/monkeyc" -f monkey.jungle -d fr265 -o bin/NightCityOS.prg -y ~/.garmin-keys/developer_key.der -w
+"$SDK/bin/monkeyc" -r -f monkey.jungle -d fr265 -o bin/NightCityOS.prg -y ~/.garmin-keys/developer_key.der -w
 ```
+
+`-r` makes a release build (about 35 KB instead of about 140 KB), which starts faster on the watch.
 
 ## Run in the simulator
 

@@ -11,7 +11,12 @@
 //     burn-in (Garmin's rule: under 10% of the screen's brightness).
 //
 // Everything is drawn in layers, back to front:
-//   scanlines -> day ring -> battery -> date -> time -> bedtime readout -> rooftop city + runner
+//   scanlines -> rooftop city + runner -> day ring -> battery -> date -> time -> bedtime
+//   readout -> seconds dot
+//
+// Extras: four colour themes (THEMES below), a new city skyline every day, a night
+// mode after bedtime (lit windows, moon, runner sitting on a roof) and a 10K neon
+// sign + victory jumps once you reach 10,000 steps.
 import Toybox.ActivityMonitor;
 import Toybox.Application;
 import Toybox.Graphics;
@@ -28,18 +33,38 @@ import Toybox.WatchUi;
 // COLOURS — change these to restyle the whole face.
 // ---------------------------------------------------------------------------
 const COLOR_BG       = 0x05060A; // background, near black
-const COLOR_CYAN     = 0x22E6FF; // primary neon: time, heart line
-const COLOR_MAGENTA  = 0xFF2BD6; // accent neon: ring, labels, header
-const COLOR_TEAL     = 0x00B3A6; // right-hand "glitch" copy of the time
 const COLOR_BODY     = 0xC9D3E6; // normal text
 const COLOR_MUTED    = 0x8A93A6; // quiet text
-const COLOR_SKYLINE  = 0x2A0F33; // city silhouette
-const COLOR_TRACK    = 0x2A1030; // unlit bars of the day dial
 const COLOR_SCANLINE = 0x0D0E16; // faint horizontal lines
 const COLOR_SCAN_HOT = 0x22253A; // scanlines during a glitch flicker
-const COLOR_AOD_TIME = 0x1FA9BD; // always-on time: a dimmer cyan
 const COLOR_AOD_TEXT = 0x4A5263; // always-on battery text: very dim grey
-const COLOR_AOD_BED  = 0x2F7F8E; // always-on bedtime countdown: dim cyan
+const COLOR_MOON     = 0xDDE3F5; // night-mode moon
+const COLOR_LAMP     = 0xFFB347; // warm amber, one of the lit-window colours at night
+
+// COLOUR THEMES. Picked in Customize on the watch, or in the Connect IQ app.
+// Each row: primary neon (time, runner), accent neon (labels, warnings), glitch copy,
+// day ring start / middle / end, city silhouette, unlit ring bars, always-on time,
+// always-on bedtime, runner's far limbs, needle halo, dark windows, ring edge,
+// night block on the ring, and the city colours at 6k and 8k steps.
+const THEME_PRI = 0;  const THEME_ACC = 1;  const THEME_TEAL = 2;
+const THEME_RING_START = 3;  const THEME_RING_MID = 4;  const THEME_RING_END = 5;
+const THEME_SKY = 6;  const THEME_TRACK = 7;  const THEME_AOD_TIME = 8;  const THEME_AOD_BED = 9;
+const THEME_FAR = 10; const THEME_NEEDLE_GLOW = 11; const THEME_WIN_OFF = 12; const THEME_RIM = 13;
+const THEME_NIGHT = 14; const THEME_STOP_6K = 15; const THEME_STOP_8K = 16;
+const THEMES = [
+    // 0 Cyan / Magenta (the original look)
+    [0x22E6FF, 0xFF2BD6, 0x00B3A6, 0x19F5C2, 0x2B8CFF, 0xFF2BD6, 0x2A0F33, 0x2A1030,
+     0x1FA9BD, 0x2F7F8E, 0x157C8C, 0x7A1466, 0x1A0B22, 0x0F3554, 0x1B2150, 0xD13CFF, 0x2B8CFF],
+    // 1 Acid Green / Orange
+    [0x7CFF3A, 0xFF7A1A, 0x00C27A, 0x3AFFB0, 0xC8FF2B, 0xFF7A1A, 0x2B1A0A, 0x2B1A0C,
+     0x5BBF2C, 0x4A8A2A, 0x3C7F1E, 0x7A3410, 0x1C1208, 0x1E3A12, 0x1E2A14, 0xFFB21A, 0xC8FF2B],
+    // 2 Gold / Purple
+    [0xFFC83D, 0xA43DFF, 0xFF8A3D, 0xFFE27A, 0xFF9F3D, 0xA43DFF, 0x1E0F33, 0x221034,
+     0xB8902C, 0x8A6E2A, 0x8C6A1E, 0x4E1F7A, 0x150B22, 0x2A1A45, 0x1C1640, 0xD05BC8, 0xFF9F3D],
+    // 3 Blood Red / White
+    [0xF2F4FF, 0xFF1F3D, 0xFF6B7F, 0xFFFFFF, 0xFF8A99, 0xFF1F3D, 0x2A0A10, 0x2A0C12,
+     0xA8AAB8, 0x8A3A44, 0x8A8C99, 0x7A0F1F, 0x1C080C, 0x3A1018, 0x24182A, 0xFF5C70, 0xFFB3BC]
+];
 
 // ---------------------------------------------------------------------------
 // LAYOUT — positions in pixels on the 416 x 416 screen.
@@ -64,13 +89,7 @@ const RING_GLOW_WIDTH  = 11;   // halo drawn behind each lit bar
 const RING_GLOW_DIM    = 0.72; // how much darker the halo is than its bar (0 = same, 1 = black)
 const RING_RIM_RADIUS  = 206;
 const RING_NEEDLE_IN   = 178;  // the needle reaches a little further in than the bars
-const COLOR_RING_START = 0x19F5C2; // teal
-const COLOR_RING_MID   = 0x2B8CFF; // electric blue
-const COLOR_RING_END   = 0xFF2BD6; // magenta
-const COLOR_RING_RIM   = 0x0F3554; // dim blue edge glow
-const COLOR_NIGHT      = 0x1B2150; // your sleep window: dim indigo
-const COLOR_NEEDLE     = 0xF2F7FF; // white-hot needle
-const COLOR_NEEDLE_GLOW = 0x7A1466; // pink halo around the needle
+const COLOR_NEEDLE     = 0xF2F7FF; // white-hot needle (ring colours come from THEMES)
 const Y_DATE       = 100;
 const Y_TIME       = 181;  // centre of the big time
 const GLITCH_SHIFT = 3;    // how far the magenta/teal copies sit from the real time
@@ -134,16 +153,20 @@ const WALK_DASHES     = 10;    // buildings in the city (one per 1,000 steps: 10
 const WALK_DASH_STEPS = 1000;  // steps per building
 const CITY_GAP        = 3;     // alley between buildings, in pixels
 const HOP_HEIGHT      = 6;     // how high he arcs when jumping from roof to roof
-// Roof height of each of the 12 buildings, left to right (screen y; smaller = taller).
-const CITY_ROOFS = [344, 348, 340, 350, 345, 352, 341, 347, 351, 343];
-// Each building's shape: 0 flat + antenna, 1 stepped setback top, 2 slanted roof,
-// 3 spire, 4 water tank on the roof.
-const CITY_STYLES = [3, 0, 1, 4, 2, 0, 3, 1, 4, 2];
-const COLOR_WINDOW_OFF = 0x1A0B22;  // dark windows of buildings not reached yet
+// The skyline changes every day: each day's date picks the roof heights (between
+// CITY_ROOF_MIN and CITY_ROOF_MAX, screen y; smaller = taller) and shapes
+// (0 flat + antenna, 1 stepped setback top, 2 slanted roof, 3 spire, 4 water tank).
+const CITY_ROOF_MIN   = 334;
+const CITY_ROOF_MAX   = 356;
+const CITY_SHAPES     = 5;
 const STEP_DIM        = 0.72;     // how much darker a not-yet-walked dash is (0 = same, 1 = black)
-// Colour of the city at each 2,000-step mark: 0, 2k, 4k, 6k, 8k, 10k.
-const STEP_COLOR_STOPS = [0xFF2BD6, 0xFF2BD6, 0xFF2BD6, 0xD13CFF, 0x2B8CFF, 0x22E6FF];
-const COLOR_FAR_LIMB  = 0x157C8C; // his far-side arm and leg, dimmer for depth
+const STEP_GOAL       = 10000;    // at this many steps: 10K sign + victory jumps
+const JUMP_HEIGHT     = 12;       // how high the victory jumps go, in pixels
+const NIGHT_LIT_OF_16 = 7;        // at night, about 7 in 16 windows are lit
+// Moon (night mode), in the gap between the bedtime readout and the rooftops.
+const MOON_DX = 80;  const MOON_Y = 314;  const MOON_R = 8;
+// Seconds dot: ticks round the outer rim once a minute, only while the wrist is up.
+const SECONDS_RADIUS = 205;
 
 // PREVIEW ONLY: replay the glitch every few seconds so it can be watched in the
 // simulator without lowering and raising the wrist. Must be false on the real watch.
@@ -200,10 +223,33 @@ class NightCityView extends WatchUi.WatchFace {
     private var _dashColor as Array<Number> = [];        // each step dash's colour...
     private var _dashDim as Array<Number> = [];          // ...and its dim not-yet-walked version
 
+    // Current colour theme (see THEMES), copied into plain variables for speed.
+    private var _theme as Number = -1;
+    private var _cPri as Number = 0x22E6FF;    // primary neon
+    private var _cAcc as Number = 0xFF2BD6;    // accent neon
+    private var _cTeal as Number = 0x00B3A6;
+    private var _cSky as Number = 0x2A0F33;
+    private var _cTrack as Number = 0x2A1030;
+    private var _cAodTime as Number = 0x1FA9BD;
+    private var _cAodBed as Number = 0x2F7F8E;
+    private var _cFar as Number = 0x157C8C;
+    private var _cNeedleGlow as Number = 0x7A1466;
+    private var _cWinOff as Number = 0x1A0B22;
+    private var _cRim as Number = 0x0F3554;
+    private var _cNight as Number = 0x1B2150;
+    private var _cRing as Array<Number> = [0x19F5C2, 0x2B8CFF, 0xFF2BD6];
+
+    // Today's skyline (rebuilt when the date changes).
+    private var _cityDay as Number = -1;
+    private var _roofs as Array<Number> = [];
+    private var _styles as Array<Number> = [];
+    private var _tallest as Number = 0;        // the building that gets the 10K sign
+
     function initialize() {
         WatchFace.initialize();
         Math.srand(System.getTimer());
-        makeDashColors();
+        applyTheme(0);
+        makeCity(0);
         // Bar i sits in its 3-degree slot, counting clockwise from 12 o'clock (noon).
         // The inner end is the "back" of the bar; the outer end leans ahead (the slant).
         for (var i = 0; i < RING_BARS; i++) {
@@ -215,8 +261,8 @@ class NightCityView extends WatchUi.WatchFace {
                          (RING_BAR_OUT * Math.cos(aOut)).toNumber(), -(RING_BAR_OUT * Math.sin(aOut)).toNumber()]);
             _barTime.add(wrapDay(12 * 3600 + i * RING_BAR_SEC + RING_BAR_SEC / 2));
             _barAwake.add(false);
-            _barColor.add(COLOR_TRACK);
-            _barGlow.add(COLOR_TRACK);
+            _barColor.add(_cTrack);
+            _barGlow.add(_cTrack);
             _needlePts.add([(RING_NEEDLE_IN * Math.cos(aIn)).toNumber(), -(RING_NEEDLE_IN * Math.sin(aIn)).toNumber(),
                             (RING_BAR_OUT * Math.cos(aOut)).toNumber(), -(RING_BAR_OUT * Math.sin(aOut)).toNumber()]);
             // Every 5th bar starts on the hour; every 30th is noon, 6 PM, midnight or 6 AM.
@@ -225,10 +271,14 @@ class NightCityView extends WatchUi.WatchFace {
         }
     }
 
-    // Work out each step dash's colour from STEP_COLOR_STOPS (blending between the
+    // Work out each step dash's colour from the theme's colour stops (blending between the
     // 2,000-step marks, using the middle of the dash).
     function makeDashColors() as Void {
-        var stops = STEP_COLOR_STOPS as Array<Number>;
+        // Colour of the city at each 2,000-step mark: 0, 2k, 4k, 6k, 8k, 10k.
+        var t = (THEMES as Array<Array<Number>>)[_theme];
+        var stops = [_cAcc, _cAcc, _cAcc, t[THEME_STOP_6K], t[THEME_STOP_8K], _cPri];
+        _dashColor = [];
+        _dashDim = [];
         for (var i = 0; i < WALK_DASHES; i++) {
             var k = (i + 0.5) * WALK_DASH_STEPS / 2000.0;   // position in "2k" units
             var lo = k.toNumber();
@@ -239,6 +289,71 @@ class NightCityView extends WatchUi.WatchFace {
             _dashColor.add(c);
             _dashDim.add(blend(c, 0x000000, STEP_DIM));
         }
+    }
+
+    // Switch to colour theme n (0-3): copy its colours and recolour the ring and city.
+    function applyTheme(n as Number) as Void {
+        var themes = THEMES as Array<Array<Number>>;
+        if (n < 0 || n >= themes.size()) {
+            n = 0;
+        }
+        if (n == _theme) {
+            return;
+        }
+        _theme = n;
+        var t = themes[n];
+        _cPri = t[THEME_PRI];        _cAcc = t[THEME_ACC];          _cTeal = t[THEME_TEAL];
+        _cSky = t[THEME_SKY];        _cTrack = t[THEME_TRACK];
+        _cAodTime = t[THEME_AOD_TIME]; _cAodBed = t[THEME_AOD_BED];
+        _cFar = t[THEME_FAR];        _cNeedleGlow = t[THEME_NEEDLE_GLOW];
+        _cWinOff = t[THEME_WIN_OFF]; _cRim = t[THEME_RIM];          _cNight = t[THEME_NIGHT];
+        _cRing = [t[THEME_RING_START], t[THEME_RING_MID], t[THEME_RING_END]];
+        makeDashColors();
+        if (_dayLen > 0) {
+            recolourDay();
+        }
+    }
+
+    // A little repeatable "random" number generator, so the same date always gives
+    // the same skyline. Returns the next seed; use (seed >> 8) % n for a number below n.
+    function nextSeed(seed as Number) as Number {
+        return (seed * 1103515245 + 12345) & 0x7FFFFFFF;
+    }
+
+    // Build the skyline for the day "dayKey": roof heights and shapes, never the same
+    // shape twice in a row. Also remembers the tallest building for the 10K sign.
+    function makeCity(dayKey as Number) as Void {
+        _cityDay = dayKey;
+        _roofs = [];
+        _styles = [];
+        var seed = dayKey * 7919 + 17;
+        var span = CITY_ROOF_MAX - CITY_ROOF_MIN + 1;
+        var last = -1;
+        for (var i = 0; i < WALK_DASHES; i++) {
+            seed = nextSeed(seed);
+            _roofs.add(CITY_ROOF_MIN + (seed >> 8) % span);
+            seed = nextSeed(seed);
+            var style = (seed >> 8) % CITY_SHAPES;
+            if (style == last) {
+                style = (style + 1) % CITY_SHAPES;
+            }
+            _styles.add(style);
+            last = style;
+        }
+        // The 10K sign goes on the tallest building, away from the screen edges.
+        _tallest = 2;
+        for (var i = 2; i < WALK_DASHES - 2; i++) {
+            if (_roofs[i] < _roofs[_tallest]) {
+                _tallest = i;
+            }
+        }
+        _roofs[_tallest] = CITY_ROOF_MIN;   // make it clearly the tallest
+    }
+
+    // Today's date as one number (changes at midnight), for the daily skyline.
+    function todayKey() as Number {
+        var d = Gregorian.info(Time.now(), Time.FORMAT_SHORT);
+        return (d.year as Number) * 400 + (d.month as Number) * 32 + (d.day as Number);
     }
 
     // The face has just appeared (e.g. coming back from another screen): glitch.
@@ -361,6 +476,7 @@ class NightCityView extends WatchUi.WatchFace {
         drawDate(dc, cx);
         drawTime(dc, cx, g);
         drawBedReadout(dc, cx);
+        drawSecondsDot(dc, cx, cy);
 
         // Seconds mode: each normal once-a-second redraw uses up one glitch frame.
         if (GLITCH_MODE == GLITCH_SECONDS && _glitchLeft > 0) {
@@ -380,7 +496,8 @@ class NightCityView extends WatchUi.WatchFace {
         var dy = ((clock.min / 5) % 5 - 2) * AOD_SHIFT_STEP;
         var just = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
 
-        dc.setColor(COLOR_AOD_TIME, Graphics.COLOR_TRANSPARENT);
+        refreshTheme();
+        dc.setColor(_cAodTime, Graphics.COLOR_TRANSPARENT);
         dc.drawText(cx + dx, Y_AOD_TIME + dy, _fontAodTime, timeString(), just);
 
         // Bedtime countdown, small and dim: "BED 6H40", "BED +0H25" or "WAKE 04:00".
@@ -393,7 +510,7 @@ class NightCityView extends WatchUi.WatchFace {
         } else {
             bed = "WAKE " + wakeString();
         }
-        dc.setColor(COLOR_AOD_BED, Graphics.COLOR_TRANSPARENT);
+        dc.setColor(_cAodBed, Graphics.COLOR_TRANSPARENT);
         dc.drawText(cx + dx, Y_AOD_BED + dy, _fontSmall, bed, just);
 
         var battery = System.getSystemStats().battery;
@@ -417,6 +534,11 @@ class NightCityView extends WatchUi.WatchFace {
             return;
         }
         _lastRead = now;
+        refreshTheme();
+        var key = todayKey();
+        if (key != _cityDay) {
+            makeCity(key);
+        }
         refreshDay();
         _steps = null;
         var activity = ActivityMonitor.getInfo();
@@ -424,6 +546,18 @@ class NightCityView extends WatchUi.WatchFace {
             _steps = activity.steps;
         }
         _battery = System.getSystemStats().battery;
+    }
+
+    // Pick up a colour theme change made in Customize or the Connect IQ app.
+    function refreshTheme() as Void {
+        var t = 0;
+        try {
+            var v = Application.Properties.getValue("Theme");
+            if (v instanceof Number) { t = v; }
+        } catch (e) {
+            // Settings unavailable: keep theme 0.
+        }
+        applyTheme(t);
     }
 
     // Work out where we are in the waking day, using the sleep schedule from
@@ -502,8 +636,8 @@ class NightCityView extends WatchUi.WatchFace {
             _barAwake[i] = awake;
             if (awake) {
                 var t = into.toFloat() / _dayLen;
-                var color = (t < 0.5) ? blend(COLOR_RING_START, COLOR_RING_MID, t * 2.0)
-                                      : blend(COLOR_RING_MID, COLOR_RING_END, (t - 0.5) * 2.0);
+                var color = (t < 0.5) ? blend(_cRing[0], _cRing[1], t * 2.0)
+                                      : blend(_cRing[1], _cRing[2], (t - 0.5) * 2.0);
                 _barColor[i] = color;
                 _barGlow[i] = blend(color, 0x000000, RING_GLOW_DIM);
             }
@@ -589,7 +723,7 @@ class NightCityView extends WatchUi.WatchFace {
 
         // Thin glowing rim at the very edge.
         dc.setPenWidth(2);
-        dc.setColor(COLOR_RING_RIM, Graphics.COLOR_TRANSPARENT);
+        dc.setColor(_cRim, Graphics.COLOR_TRANSPARENT);
         dc.drawCircle(cx, cy, RING_RIM_RADIUS);
 
         // Work out each bar's colour once for this frame.
@@ -598,7 +732,7 @@ class NightCityView extends WatchUi.WatchFace {
         for (var i = 0; i < RING_BARS; i++) {
             var on = _barAwake[i] && secLeft > 0 && wrapDay(_bedSec - _barTime[i]) <= secLeft;
             lit[i] = on;
-            colors[i] = on ? _barColor[i] : (_barAwake[i] ? COLOR_TRACK : COLOR_NIGHT);
+            colors[i] = on ? _barColor[i] : (_barAwake[i] ? _cTrack : _cNight);
         }
 
         // Neon halos behind the lit bars.
@@ -626,7 +760,7 @@ class NightCityView extends WatchUi.WatchFace {
         // The needle ("now"): a pink glow with a white-hot bar on top.
         var n = _needlePts[needle];
         dc.setPenWidth(RING_GLOW_WIDTH);
-        dc.setColor(COLOR_NEEDLE_GLOW, Graphics.COLOR_TRANSPARENT);
+        dc.setColor(_cNeedleGlow, Graphics.COLOR_TRANSPARENT);
         dc.drawLine(cx + n[0], cy + n[1], cx + n[2], cy + n[3]);
         dc.setPenWidth(RING_BAR_WIDTH - 1);
         dc.setColor(COLOR_NEEDLE, Graphics.COLOR_TRANSPARENT);
@@ -685,11 +819,11 @@ class NightCityView extends WatchUi.WatchFace {
             tearCount = rnd(3);
         }
 
-        dc.setColor(COLOR_MAGENTA, Graphics.COLOR_TRANSPARENT);
+        dc.setColor(_cAcc, Graphics.COLOR_TRANSPARENT);
         dc.drawText(x - split, Y_TIME, font, text, just);
-        dc.setColor(COLOR_TEAL, Graphics.COLOR_TRANSPARENT);
+        dc.setColor(_cTeal, Graphics.COLOR_TRANSPARENT);
         dc.drawText(x + split, Y_TIME, font, text, just);
-        dc.setColor(COLOR_CYAN, Graphics.COLOR_TRANSPARENT);
+        dc.setColor(_cPri, Graphics.COLOR_TRANSPARENT);
         dc.drawText(x, Y_TIME, font, text, just);
 
         // Tear lines: short bright bars across the digits, placed at random.
@@ -697,17 +831,23 @@ class NightCityView extends WatchUi.WatchFace {
             var barY = Y_TIME - 40 + rnd(80);
             var barW = 40 + rnd(140);
             var barX = cx - 160 + rnd(320 - barW);
-            dc.setColor((rnd(2) == 0) ? COLOR_MAGENTA : COLOR_CYAN, Graphics.COLOR_TRANSPARENT);
+            dc.setColor((rnd(2) == 0) ? _cAcc : _cPri, Graphics.COLOR_TRANSPARENT);
             dc.fillRectangle(barX, barY, barW, 2 + rnd(2));
         }
     }
 
-    // The step runner on its 12-dash track (1 dash = 1,000 steps).
+    // The rooftop city and the step runner (1 building = 1,000 steps).
+    //   Day:   buildings light up as you walk; after a wrist raise he hops in roof to roof.
+    //   10K:   a neon "10K" sign on the tallest roof, and he does two victory jumps.
+    //   Night: (after bedtime) every building has scattered lit windows, a moon is up,
+    //          and he sits on the edge of his roof. No hopping at night.
     function drawWalker(dc as Graphics.Dc, cx as Number) as Void {
         var left = cx - WALK_LEFT;
         var right = cx + WALK_RIGHT;
         var total = WALK_DASHES * WALK_DASH_STEPS;   // 10,000
-        var roofs = CITY_ROOFS as Array<Number>;
+        var roofs = _roofs;
+        var night = _dayState != 0;
+        var goal = _steps != null && _steps >= STEP_GOAL;
 
         var done = 0.0;
         if (_steps != null && _steps > 0) {
@@ -716,9 +856,9 @@ class NightCityView extends WatchUi.WatchFace {
                 done = 1.0;
             }
         }
-        // Moving? (only in the seconds after a wrist raise, never in always-on)
+        // Moving? (only in the seconds after a wrist raise, never in always-on or at night)
         var now = System.getTimer();
-        var moving = !_sleeping && now < _animUntil;
+        var moving = !_sleeping && !night && now < _animUntil;
         var hopping = false;
         var shown = done;
         if (moving && now - _glitchStartedAt < WALK_IN_MS) {
@@ -731,28 +871,43 @@ class NightCityView extends WatchUi.WatchFace {
         var x = left + ((right - left) * shown).toNumber();     // runner's spot
         var litTo = x;
 
-        // The buildings: a skyline of different shapes with little windows. Buildings he
-        // has passed glow in their quality colour with lit windows; the one he's on is
-        // lit once he reaches its middle; the rest stay dark with faint outlines.
-        var styles = CITY_STYLES as Array<Number>;
+        if (night) {
+            drawMoon(dc, cx);
+        }
+
+        // The buildings: today's skyline with little windows. Buildings he has passed
+        // glow in their quality colour with lit windows; the rest stay dim.
         for (var i = 0; i < WALK_DASHES; i++) {
             var x0 = left + i * pitch;
             var reached = litTo >= x0 + bw / 2;
-            drawBuilding(dc, x0, bw, roofs[i], styles[i],
+            drawBuilding(dc, x0, bw, roofs[i], _styles[i],
                 reached ? _dashColor[i] : _dashDim[i],
-                reached ? blend(_dashColor[i], 0x000000, 0.35) : COLOR_WINDOW_OFF);
+                reached ? blend(_dashColor[i], 0x000000, 0.35) : _cWinOff,
+                night, goal && i == _tallest);
         }
         // Street line.
         dc.setPenWidth(1);
-        dc.setColor(COLOR_TRACK, Graphics.COLOR_TRANSPARENT);
+        dc.setColor(_cTrack, Graphics.COLOR_TRANSPARENT);
         dc.drawLine(left - 6, CITY_BASE, right + 6, CITY_BASE);
 
-        // Where his feet are: on the roof of the building under him. While hopping in,
-        // he arcs from each roof to the next, landing as he crosses the alley.
+        if (goal) {
+            drawGoalSign(dc, left + _tallest * pitch + bw / 2, roofs[_tallest]);
+        }
+
+        // Which building he's on.
         var idx = ((x - left) / pitch).toNumber();
         if (idx > WALK_DASHES - 1) {
             idx = WALK_DASHES - 1;
         }
+        if (night) {
+            // Sitting on the right-hand edge of his roof, legs over the side.
+            drawRunnerSitting(dc, left + idx * pitch + bw - 3, roofs[idx]);
+            dc.setPenWidth(1);
+            return;
+        }
+
+        // Where his feet are: on the roof of the building under him. While hopping in,
+        // he arcs from each roof to the next, landing as he crosses the alley.
         var feetY = roofs[idx];
         var inAir = false;
         if (hopping) {
@@ -768,6 +923,15 @@ class NightCityView extends WatchUi.WatchFace {
         var frame = -1;
         if (moving) {
             frame = inAir ? 1 : ((now / WALK_STRIDE_MS) * 2 % 4);
+            // Goal reached: once he has arrived, two victory jumps with arms up.
+            if (goal && !hopping) {
+                var j = (now - _glitchStartedAt - WALK_IN_MS).toFloat() / (WALK_ANIM_MS - WALK_IN_MS);
+                if (j >= 0.0 && j < 1.0) {
+                    var u2 = j * 2.0 - (j * 2.0).toNumber();          // 0..1 within each jump
+                    feetY -= (JUMP_HEIGHT * Math.sin(Math.PI * u2)).toNumber();
+                    frame = 4;
+                }
+            }
         }
         drawRunner(dc, x, feetY - 1, frame);
         dc.setPenWidth(1);
@@ -776,8 +940,11 @@ class NightCityView extends WatchUi.WatchFace {
     // One skyline building from x0, width bw, flat roof at y "roof" down to the street.
     // style: 0 flat + antenna, 1 stepped setback, 2 slanted roof, 3 spire, 4 water tank.
     // The runner always stands at "roof", so every shape keeps a walkable top there.
+    // night: scattered windows lit in warm and neon colours. bare: skip the rooftop
+    // extras (this roof carries the 10K sign).
     function drawBuilding(dc as Graphics.Dc, x0 as Number, bw as Number, roof as Number,
-                          style as Number, edge as Number, windows as Number) as Void {
+                          style as Number, edge as Number, windows as Number,
+                          night as Boolean, bare as Boolean) as Void {
         var x1 = x0 + bw;
         var xm = x0 + bw / 2;
         var b = CITY_BASE;
@@ -790,13 +957,22 @@ class NightCityView extends WatchUi.WatchFace {
         } else {
             pts = [[x0, b], [x0, roof], [x1, roof], [x1, b]];
         }
-        dc.setColor(COLOR_SKYLINE, Graphics.COLOR_TRANSPARENT);
+        dc.setColor(_cSky, Graphics.COLOR_TRANSPARENT);
         dc.fillPolygon(pts);
 
-        // Windows: a grid of tiny lights.
+        // Windows: a grid of tiny lights. At night some are lit at random (the same
+        // ones all night, so nothing flickers), in amber, primary or accent neon.
+        var nightColors = [COLOR_LAMP, _cPri, _cAcc];
         dc.setColor(windows, Graphics.COLOR_TRANSPARENT);
         for (var wy = roof + 8; wy < b - 2 && wy < roof + 32; wy += 4) {
             for (var wx = x0 + 3; wx < x1 - 2; wx += 4) {
+                if (night) {
+                    var hsh = ((wx * 73856093) ^ (wy * 19349663) ^ (_cityDay * 83492791)) & 0x7FFFFFFF;
+                    if ((hsh >> 5) % 16 >= NIGHT_LIT_OF_16) {
+                        continue;
+                    }
+                    dc.setColor(nightColors[(hsh >> 9) % 3], Graphics.COLOR_TRANSPARENT);
+                }
                 dc.fillRectangle(wx, wy, 2, 1);
             }
         }
@@ -806,6 +982,9 @@ class NightCityView extends WatchUi.WatchFace {
         dc.setColor(edge, Graphics.COLOR_TRANSPARENT);
         for (var k = 0; k < pts.size() - 1; k++) {
             dc.drawLine(pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1]);
+        }
+        if (bare) {
+            return;
         }
         // Rooftop extras.
         if (style == 0) {        // antenna with a tip light
@@ -821,9 +1000,72 @@ class NightCityView extends WatchUi.WatchFace {
         }
     }
 
+    // Night mode: a small crescent moon in the sky above the city.
+    function drawMoon(dc as Graphics.Dc, cx as Number) as Void {
+        var mx = cx + MOON_DX;
+        dc.setColor(blend(COLOR_MOON, 0x000000, 0.8), Graphics.COLOR_TRANSPARENT);
+        dc.fillCircle(mx, MOON_Y, MOON_R + 3);                      // faint halo
+        dc.setColor(COLOR_MOON, Graphics.COLOR_TRANSPARENT);
+        dc.fillCircle(mx, MOON_Y, MOON_R);
+        dc.setColor(COLOR_BG, Graphics.COLOR_TRANSPARENT);          // bite out the crescent
+        dc.fillCircle(mx + 4, MOON_Y - 3, MOON_R);
+    }
+
+    // 10,000 steps reached: a neon "10K" sign on a pole above the tallest roof.
+    function drawGoalSign(dc as Graphics.Dc, xm as Number, roof as Number) as Void {
+        var w = dc.getTextWidthInPixels("10K", _fontSmall) + 8;
+        var top = roof - 23;
+        var h = 16;
+        dc.setPenWidth(1);
+        dc.setColor(_cAcc, Graphics.COLOR_TRANSPARENT);
+        dc.drawLine(xm, roof, xm, top + h);                         // pole
+        dc.setColor(COLOR_BG, Graphics.COLOR_TRANSPARENT);
+        dc.fillRectangle(xm - w / 2, top, w, h);                    // sign board
+        dc.setColor(blend(_cAcc, 0x000000, 0.5), Graphics.COLOR_TRANSPARENT);
+        dc.drawRectangle(xm - w / 2 - 1, top - 1, w + 2, h + 2);    // glow
+        dc.setColor(_cAcc, Graphics.COLOR_TRANSPARENT);
+        dc.drawRectangle(xm - w / 2, top, w, h);                    // neon tube
+        dc.setColor(_cPri, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(xm, top + h / 2, _fontSmall, "10K",
+            Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+    }
+
+    // Night mode: the runner sitting on the edge of a roof at (x, roof), facing right,
+    // legs dangling over the side, leaning back on one hand.
+    function drawRunnerSitting(dc as Graphics.Dc, x as Number, roof as Number) as Void {
+        var hipY = roof - 1;
+        var shX = x - 1;
+        var shY = roof - 10;
+        dc.setPenWidth(2);
+        dc.setColor(_cFar, Graphics.COLOR_TRANSPARENT);
+        dc.drawLine(shX, shY + 1, x - 5, hipY);                     // arm propped behind
+        dc.drawLine(x, hipY, x + 4, hipY - 1);                      // far leg: thigh...
+        dc.drawLine(x + 4, hipY - 1, x + 5, hipY + 6);              // ...and shin
+        dc.setColor(_cPri, Graphics.COLOR_TRANSPARENT);
+        dc.setPenWidth(3);
+        dc.drawLine(x, hipY, shX, shY);                             // body
+        dc.fillCircle(shX + 1, shY - 5, 3);                         // head
+        dc.setPenWidth(2);
+        dc.drawLine(x, hipY, x + 5, hipY);                          // near leg: thigh...
+        dc.drawLine(x + 5, hipY, x + 6, hipY + 7);                  // ...and shin
+        dc.drawLine(shX, shY + 1, shX + 4, shY + 6);                // arm resting on knee
+    }
+
+    // Seconds: a small bright dot that ticks round the outer rim once a minute.
+    // Only drawn while the wrist is up (always-on mode never calls this).
+    function drawSecondsDot(dc as Graphics.Dc, cx as Number, cy as Number) as Void {
+        var a = Math.toRadians(90.0 - System.getClockTime().sec * 6.0);
+        var x = cx + (SECONDS_RADIUS * Math.cos(a)).toNumber();
+        var y = cy - (SECONDS_RADIUS * Math.sin(a)).toNumber();
+        dc.setColor(blend(_cPri, 0x000000, 0.55), Graphics.COLOR_TRANSPARENT);
+        dc.fillCircle(x, y, 4);
+        dc.setColor(_cPri, Graphics.COLOR_TRANSPARENT);
+        dc.fillCircle(x, y, 2);
+    }
+
     // A small, lean running figure with his feet at (x, feetY), facing right: round head,
     // thin limbs, leaning forward, with a few short speed lines behind him while running.
-    // frame 0-3 is the running cycle; -1 is standing still. The far-side arm and leg are
+    // frame 0-3 is the running cycle; 4 is a victory jump (arms up); -1 is standing still. The far-side arm and leg are
     // drawn first in a dimmer cyan, then the body, then the near-side arm and leg.
     function drawRunner(dc as Graphics.Dc, x as Number, feetY as Number, frame as Number) as Void {
         // Leg poses: [kneeX, kneeY, footX, footY] from the hip (foot on the ground = +11).
@@ -841,17 +1083,20 @@ class NightCityView extends WatchUi.WatchFace {
         else if (frame == 1) { nearLeg = under; farLeg = drive; nearArm = mid;  farArm = mid; bob = -1; }
         else if (frame == 2) { nearLeg = kick;  farLeg = front; nearArm = up;   farArm = back; }
         else if (frame == 3) { nearLeg = drive; farLeg = under; nearArm = mid;  farArm = mid; bob = -1; }
+        else if (frame == 4) {   // victory jump: legs tucked, both arms up in a V
+            nearLeg = [3, 5, 0, 9]; farLeg = [-1, 5, -4, 9]; nearArm = [3, -4, 6, -9]; farArm = [-3, -4, -5, -9];
+        }
         else {               // standing
             nearLeg = [1, 6, 2, 11]; farLeg = [-1, 6, -2, 11]; nearArm = [1, 5, 1, 9]; farArm = [-1, 5, -1, 9];
         }
-        var lean = (frame < 0) ? 0 : 4;
+        var lean = (frame < 0 || frame == 4) ? 0 : 4;
         var hipX = x;          var hipY = feetY - 11 + bob;
         var shX = x + lean;    var shY = feetY - 20 + bob;
 
         // A few short speed lines behind him (only while running).
-        if (frame >= 0) {
+        if (frame >= 0 && frame < 4) {
             dc.setPenWidth(1);
-            dc.setColor(COLOR_FAR_LIMB, Graphics.COLOR_TRANSPARENT);
+            dc.setColor(_cFar, Graphics.COLOR_TRANSPARENT);
             var lens = [[11, 16, 9], [15, 10, 16], [12, 17, 11], [16, 11, 14]][frame];
             for (var i = 0; i < 3; i++) {
                 var ly = feetY - 18 + i * 5 + bob;
@@ -861,11 +1106,11 @@ class NightCityView extends WatchUi.WatchFace {
         }
 
         dc.setPenWidth(2);
-        dc.setColor(COLOR_FAR_LIMB, Graphics.COLOR_TRANSPARENT);
+        dc.setColor(_cFar, Graphics.COLOR_TRANSPARENT);
         drawLimb(dc, hipX, hipY, farLeg);
         drawLimb(dc, shX, shY, farArm);
 
-        dc.setColor(COLOR_CYAN, Graphics.COLOR_TRANSPARENT);
+        dc.setColor(_cPri, Graphics.COLOR_TRANSPARENT);
         dc.setPenWidth(3);
         dc.drawLine(hipX, hipY, shX, shY);                         // body, leaning forward
         dc.fillCircle(shX + 3, shY - 5, 3);                        // head
@@ -888,9 +1133,9 @@ class NightCityView extends WatchUi.WatchFace {
         var lw = dc.getTextWidthInPixels(label, _fontSmall);
         var x = cx - (lw + dc.getTextWidthInPixels(value, _fontSmall)) / 2;
         var just = Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER;
-        dc.setColor(COLOR_MAGENTA, Graphics.COLOR_TRANSPARENT);
+        dc.setColor(_cAcc, Graphics.COLOR_TRANSPARENT);
         dc.drawText(x, Y_PWR, _fontSmall, label, just);
-        dc.setColor(low ? COLOR_MAGENTA : COLOR_BODY, Graphics.COLOR_TRANSPARENT);
+        dc.setColor(low ? _cAcc : COLOR_BODY, Graphics.COLOR_TRANSPARENT);
         dc.drawText(x + lw, Y_PWR, _fontSmall, value, just);
     }
 
@@ -902,24 +1147,24 @@ class NightCityView extends WatchUi.WatchFace {
     function drawBedReadout(dc as Graphics.Dc, cx as Number) as Void {
         var label;
         var value;
-        var color = COLOR_CYAN;
+        var color = _cPri;
         if (_dayState == 0) {
             label = "BED IN";
             value = hoursMinutes(_secLeft);
             if (_secLeft < BED_SOON_SEC) {
-                color = COLOR_MAGENTA;
+                color = _cAcc;
             }
         } else if (_dayState == 1) {
             label = "PAST BED";
             value = "+" + hoursMinutes(_secPast);
-            color = COLOR_MAGENTA;
+            color = _cAcc;
         } else {
             label = "WAKE AT";
             value = wakeString();
             color = COLOR_MUTED;
         }
 
-        drawSpacedText(dc, cx, Y_BED_LABEL, _fontSmall, label, 2, (color == COLOR_MUTED) ? COLOR_MUTED : COLOR_MAGENTA);
+        drawSpacedText(dc, cx, Y_BED_LABEL, _fontSmall, label, 2, (color == COLOR_MUTED) ? COLOR_MUTED : _cAcc);
 
         var just = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
         dc.setColor(color, Graphics.COLOR_TRANSPARENT);
