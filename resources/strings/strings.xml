@@ -8,6 +8,10 @@
     <string id="Theme1">Acid Green / Orange</string>
     <string id="Theme2">Gold / Purple</string>
     <string id="Theme3">Blood Red / White</string>
+    <string id="GlitchTitle">Glitch strength</string>
+    <string id="Glitch0">Off</string>
+    <string id="Glitch1">Subtle</string>
+    <string id="Glitch2">Full</string>
     <string id="T0000">00:00</string>
     <string id="T0030">00:30</string>
     <string id="T0060">01:00</string>

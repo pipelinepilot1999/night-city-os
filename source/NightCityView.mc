@@ -17,6 +17,7 @@
 // Extras: four colour themes (THEMES below), a new city skyline every day, a night
 // mode after bedtime (lit windows, moon, runner sitting on a roof) and a 10K neon
 // sign + victory jumps once you reach 10,000 steps.
+import Toybox.Activity;
 import Toybox.ActivityMonitor;
 import Toybox.Application;
 import Toybox.Graphics;
@@ -28,6 +29,7 @@ import Toybox.Time.Gregorian;
 import Toybox.Timer;
 import Toybox.UserProfile;
 import Toybox.WatchUi;
+import Toybox.Weather;
 
 // ---------------------------------------------------------------------------
 // COLOURS — change these to restyle the whole face.
@@ -166,6 +168,40 @@ const NIGHT_LEAD_SEC  = 3600;     // night scene starts 1 hour before bedtime
 const NIGHT_LIT_OF_16 = 7;        // at night, about 7 in 16 windows are lit
 // Moon (night mode), in the gap between the bedtime readout and the rooftops.
 const MOON_DX = 80;  const MOON_Y = 314;  const MOON_R = 8;
+// LIVE CITY extras.
+// Weather (from the watch's own weather data, checked every 10 minutes): rain streaks,
+// falling snow (plus snow on the roofs), or fog bands over the city.
+const WX_NONE = 0;  const WX_RAIN = 1;  const WX_SNOW = 2;  const WX_FOG = 3;
+const WEATHER_EVERY_MS = 10 * 60 * 1000;
+// Toybox.Weather condition numbers, grouped by what we draw.
+const WX_RAIN_CODES = [3, 6, 10, 11, 12, 14, 15, 24, 25, 26, 31, 36, 41, 42, 49];
+const WX_SNOW_CODES = [4, 7, 16, 17, 18, 19, 21, 34, 48, 50, 51];
+const WX_FOG_CODES  = [8, 9, 29, 30, 33, 35, 39];
+const RAIN_DROPS = 26;
+const COLOR_SNOW = 0xE8F0FF;
+const COLOR_FOG  = 0x3A4256;
+// Moon phase: a known new moon (6 Jan 2000, 18:14 UTC) and the length of a lunar month.
+const NEW_MOON_EPOCH = 947182440;
+const MOON_CYCLE_DAYS = 29.530588;
+// Sunrise glow behind the skyline for the first hour after waking.
+const SUNRISE_SEC = 3600;
+const SUNRISE_TOP = 300;
+const COLOR_DAWN  = 0xFF7A3D;
+// Low battery: below this %, the city's windows go dark one by one and the billboard flashes LOW PWR.
+const LOW_BATTERY_CITY = 15;
+// Flying car on wrist raise: crosses the sky at this height, this far either side of centre.
+const CAR_Y = 320;
+const CAR_SPAN = 135;
+// Billboard on the building fronts: cycles messages / heart rate / alarm every 3 seconds.
+const BILLBOARD_Y = 372;
+const BILLBOARD_SEC = 3;
+// Workout glow: this many vigorous minutes today gives the runner a headband and neon trail.
+const WORKOUT_VIGOROUS_MIN = 10;
+// Streak tower: one light per day in a row at 10,000+ steps (the watch keeps 7 days of history).
+const STREAK_MAX = 8;
+// Glitch strength (Customize): Off, Subtle, Full.
+const GLITCH_LEVEL_FACTORS = [0.0, 0.45, 1.0];
+
 // Seconds dot: ticks round the outer rim once a minute, only while the wrist is up.
 const SECONDS_RADIUS = 205;
 
@@ -245,6 +281,22 @@ class NightCityView extends WatchUi.WatchFace {
     private var _roofs as Array<Number> = [];
     private var _styles as Array<Number> = [];
     private var _tallest as Number = 0;        // the building that gets the 10K sign
+    private var _streakIdx as Number = 0;      // the streak tower
+    private var _pumpkinIdx as Number = 0;     // Halloween pumpkin roof
+
+    // Extra readings for the live city.
+    private var _hr as Number? = null;         // current heart rate
+    private var _workout as Boolean = false;   // worked out today?
+    private var _notifs as Number = 0;
+    private var _alarms as Number = 0;
+    private var _weather as Number = WX_NONE;
+    private var _weatherAt as Number = -10000000;
+    private var _streak as Number = 0;
+    private var _streakKey as Number = -1;
+    private var _month as Number = 1;
+    private var _day as Number = 1;
+    private var _moonPhase as Float = 0.25;    // 0 new, 0.5 full
+    private var _glitchLevel as Number = 2;
 
     function initialize() {
         WatchFace.initialize();
@@ -349,6 +401,27 @@ class NightCityView extends WatchUi.WatchFace {
             }
         }
         _roofs[_tallest] = CITY_ROOF_MIN;   // make it clearly the tallest
+
+        // The streak tower (second-tallest free roof) and the Halloween pumpkin go on roofs
+        // that the 10K sign doesn't hang over.
+        _streakIdx = -1;
+        _pumpkinIdx = -1;
+        for (var i = 0; i < WALK_DASHES; i++) {
+            var free = (i - _tallest).abs() > 1;
+            if (!free) {
+                continue;
+            }
+            if (_streakIdx < 0 || _roofs[i] < _roofs[_streakIdx]) {
+                if (_streakIdx >= 0 && _pumpkinIdx < 0) {
+                    _pumpkinIdx = _streakIdx;
+                }
+                _streakIdx = i;
+            } else if (_pumpkinIdx < 0) {
+                _pumpkinIdx = i;
+            }
+        }
+        if (_streakIdx < 0) { _streakIdx = 0; }
+        if (_pumpkinIdx < 0) { _pumpkinIdx = _streakIdx; }
     }
 
     // Today's date as one number (changes at midnight), for the daily skyline.
@@ -440,7 +513,10 @@ class NightCityView extends WatchUi.WatchFace {
 
     // How strong the glitch is right now: 1.0 at the start, fading to 0.0.
     function glitchStrength() as Float {
-        return (_glitchLeft <= 0) ? 0.0 : _glitchLeft.toFloat() / _glitchTotal;
+        if (_glitchLeft <= 0) {
+            return 0.0;
+        }
+        return _glitchLeft.toFloat() / _glitchTotal * (GLITCH_LEVEL_FACTORS as Array<Float>)[_glitchLevel];
     }
 
     // A random whole number from 0 up to (but not including) n.
@@ -542,6 +618,7 @@ class NightCityView extends WatchUi.WatchFace {
         var key = todayKey();
         if (key != _cityDay) {
             makeCity(key);
+            refreshDate();
         }
         refreshDay();
         _steps = null;
@@ -550,6 +627,79 @@ class NightCityView extends WatchUi.WatchFace {
             _steps = activity.steps;
         }
         _battery = System.getSystemStats().battery;
+        refreshExtras();
+    }
+
+    // Today's month and day (for seasonal touches) and the moon phase.
+    function refreshDate() as Void {
+        var d = Gregorian.info(Time.now(), Time.FORMAT_SHORT);
+        _month = d.month as Number;
+        _day = d.day as Number;
+        var p = (Time.now().value() - NEW_MOON_EPOCH) / 86400.0 / MOON_CYCLE_DAYS;
+        _moonPhase = p - p.toNumber();
+    }
+
+    // Heart rate, workout, notifications, alarms, weather (every 10 min) and the 10K streak
+    // (every hour, or when today's goal is reached). Anything missing just switches its extra off.
+    function refreshExtras() as Void {
+        _hr = null;
+        var act = Activity.getActivityInfo();
+        if (act != null && act.currentHeartRate != null) {
+            _hr = act.currentHeartRate;
+        }
+        _workout = false;
+        var info = ActivityMonitor.getInfo();
+        if (info != null && (info has :activeMinutesDay) && info.activeMinutesDay != null) {
+            var vig = info.activeMinutesDay.vigorous;
+            _workout = vig != null && vig >= WORKOUT_VIGOROUS_MIN;
+        }
+        var ds = System.getDeviceSettings();
+        _notifs = (ds.notificationCount == null) ? 0 : ds.notificationCount;
+        _alarms = (ds.alarmCount == null) ? 0 : ds.alarmCount;
+
+        var now = System.getTimer();
+        if (now - _weatherAt > WEATHER_EVERY_MS) {
+            _weatherAt = now;
+            _weather = weatherKind();
+        }
+        var goal = _steps != null && _steps >= STEP_GOAL;
+        var key = (_cityDay * 24 + System.getClockTime().hour) * 2 + (goal ? 1 : 0);
+        if (key != _streakKey) {
+            _streakKey = key;
+            _streak = countStreak(goal);
+        }
+    }
+
+    // What the weather looks like right now: WX_RAIN, WX_SNOW, WX_FOG or WX_NONE.
+    function weatherKind() as Number {
+        if (!(Toybox has :Weather)) {
+            return WX_NONE;
+        }
+        var c = Weather.getCurrentConditions();
+        if (c == null || c.condition == null) {
+            return WX_NONE;
+        }
+        var cond = c.condition as Number;
+        if ((WX_RAIN_CODES as Array<Number>).indexOf(cond) >= 0) { return WX_RAIN; }
+        if ((WX_SNOW_CODES as Array<Number>).indexOf(cond) >= 0) { return WX_SNOW; }
+        if ((WX_FOG_CODES as Array<Number>).indexOf(cond) >= 0) { return WX_FOG; }
+        return WX_NONE;
+    }
+
+    // Days in a row with 10,000+ steps: today (if reached) plus the run of past days.
+    function countStreak(today as Boolean) as Number {
+        var n = today ? 1 : 0;
+        var hist = ActivityMonitor.getHistory();
+        if (hist != null) {
+            for (var i = 0; i < hist.size(); i++) {
+                var st = hist[i].steps;
+                if (st == null || st < STEP_GOAL) {
+                    break;
+                }
+                n += 1;
+            }
+        }
+        return (n > STREAK_MAX) ? STREAK_MAX : n;
     }
 
     // Pick up a colour theme change made in Customize or the Connect IQ app.
@@ -558,6 +708,8 @@ class NightCityView extends WatchUi.WatchFace {
         try {
             var v = Application.Properties.getValue("Theme");
             if (v instanceof Number) { t = v; }
+            var gl = Application.Properties.getValue("GlitchLevel");
+            if (gl instanceof Number && gl >= 0 && gl < 3) { _glitchLevel = gl; }
         } catch (e) {
             // Settings unavailable: keep theme 0.
         }
@@ -669,7 +821,7 @@ class NightCityView extends WatchUi.WatchFace {
     // raise it plays the speedometer sweep: up to full, then back down to the real value.
     function ringFraction() as Float {
         var actual = _dayLeft;
-        if (GLITCH_MODE != GLITCH_BURST || _glitchLeft <= 0) {
+        if (GLITCH_MODE != GLITCH_BURST || _glitchLeft <= 0 || _glitchLevel == 0) {
             return actual;
         }
         var f = _glitchTotal - _glitchLeft;
@@ -840,11 +992,15 @@ class NightCityView extends WatchUi.WatchFace {
         }
     }
 
-    // The rooftop city and the step runner (1 building = 1,000 steps).
+    // The rooftop city and the step runner (1 building = 1,000 steps), plus everything
+    // that lives in it. Back to front:
+    //   sunrise glow (first hour after waking) -> moon (real phase) / fireworks (New Year) ->
+    //   flying car (wrist raise) -> buildings -> snow on roofs -> rain / snow / fog ->
+    //   10K sign, pumpkin -> billboard (or LOW PWR) -> runner.
     //   Day:   buildings light up as you walk; after a wrist raise he hops in roof to roof.
     //   10K:   a neon "10K" sign on the tallest roof, and he does two victory jumps.
-    //   Night: (from 1 hour before bedtime) every building has scattered lit windows, a moon is up,
-    //          and he sits on the edge of his roof. No hopping at night.
+    //   Night: (from 1 hour before bedtime) scattered lit windows, the moon, and he sits
+    //          on the edge of his roof. No hopping at night.
     function drawWalker(dc as Graphics.Dc, cx as Number) as Void {
         var left = cx - WALK_LEFT;
         var right = cx + WALK_RIGHT;
@@ -853,6 +1009,11 @@ class NightCityView extends WatchUi.WatchFace {
         // Night scene from NIGHT_LEAD_SEC before bedtime (20:00 with a 21:00 bedtime) until wake-up.
         var night = _dayState != 0 || _secLeft <= NIGHT_LEAD_SEC;
         var goal = _steps != null && _steps >= STEP_GOAL;
+        var low = _battery != null && _battery < LOW_BATTERY_CITY;
+        var snowy = _weather == WX_SNOW || _month == 12;
+        var newYear = (_month == 12 && _day == 31 && _nowSec >= 20 * 3600)
+                   || (_month == 1 && _day == 1 && _nowSec < 3600);
+        var halloween = _month == 10 && _day == 31;
 
         var done = 0.0;
         if (_steps != null && _steps > 0) {
@@ -861,9 +1022,10 @@ class NightCityView extends WatchUi.WatchFace {
                 done = 1.0;
             }
         }
-        // Moving? (only in the seconds after a wrist raise, never in always-on or at night)
+        // Animating? (only in the seconds after a wrist raise, never in always-on)
         var now = System.getTimer();
-        var moving = !_sleeping && !night && now < _animUntil;
+        var anim = !_sleeping && now < _animUntil;
+        var moving = anim && !night;          // the runner sits still at night
         var hopping = false;
         var shown = done;
         if (moving && now - _glitchStartedAt < WALK_IN_MS) {
@@ -875,35 +1037,74 @@ class NightCityView extends WatchUi.WatchFace {
         var bw = pitch - CITY_GAP;                              // building width
         var x = left + ((right - left) * shown).toNumber();     // runner's spot
         var litTo = x;
-
-        if (night) {
-            drawMoon(dc, cx);
+        var idx = ((x - left) / pitch).toNumber();               // the building he's on
+        if (idx > WALK_DASHES - 1) {
+            idx = WALK_DASHES - 1;
         }
+
+        // Sky layer.
+        var sinceWake = wrapDay(_nowSec - _wakeSec);
+        if (!night && _dayState == 0 && sinceWake < SUNRISE_SEC) {
+            drawSunrise(dc, cx, 1.0 - sinceWake.toFloat() / SUNRISE_SEC);
+        }
+        if (night) {
+            // The moon moves to the left when the runner or the streak tower is under it.
+            var moonLeft = idx >= 7 || (_streak > 0 && _streakIdx >= 7);
+            drawMoon(dc, moonLeft ? cx - MOON_DX : cx + MOON_DX);
+        }
+        if (newYear) {
+            drawFireworks(dc, cx, now);
+        }
+        if (anim) {
+            drawCar(dc, cx, now);
+        }
+
+        // Antenna lights blink at your heart rate during the wrist-raise animation.
+        var tipOn = true;
+        if (anim && _hr != null && _hr > 30) {
+            var period = 60000 / _hr;
+            tipOn = (now % period) < period * 35 / 100;
+        }
+        // Low battery: only this share of the windows stays lit.
+        var winFrac = low ? _battery / LOW_BATTERY_CITY : 1.0;
 
         // The buildings: today's skyline with little windows. Buildings he has passed
         // glow in their quality colour with lit windows; the rest stay dim.
         for (var i = 0; i < WALK_DASHES; i++) {
             var x0 = left + i * pitch;
             var reached = litTo >= x0 + bw / 2;
+            var bare = (goal && i == _tallest) || (halloween && i == _pumpkinIdx);
             drawBuilding(dc, x0, bw, roofs[i], _styles[i],
                 reached ? _dashColor[i] : _dashDim[i],
                 reached ? blend(_dashColor[i], 0x000000, 0.35) : _cWinOff,
-                night, goal && i == _tallest);
+                night, bare, winFrac, tipOn, (i == _streakIdx) ? _streak : 0);
         }
         // Street line.
         dc.setPenWidth(1);
         dc.setColor(_cTrack, Graphics.COLOR_TRANSPARENT);
         dc.drawLine(left - 6, CITY_BASE, right + 6, CITY_BASE);
 
+        // Weather over the city.
+        if (snowy) {
+            drawSnowCaps(dc, left, pitch, bw);
+        }
+        if (_weather == WX_RAIN) {
+            drawRain(dc, left, right, now);
+        } else if (_weather == WX_SNOW) {
+            drawSnowfall(dc, left, right, now);
+        } else if (_weather == WX_FOG) {
+            drawFog(dc, left, right);
+        }
+
+        // Rooftop signs and decorations.
         if (goal) {
             drawGoalSign(dc, left + _tallest * pitch + bw / 2, roofs[_tallest]);
         }
-
-        // Which building he's on.
-        var idx = ((x - left) / pitch).toNumber();
-        if (idx > WALK_DASHES - 1) {
-            idx = WALK_DASHES - 1;
+        if (halloween) {
+            drawPumpkin(dc, left + _pumpkinIdx * pitch + bw / 2, roofs[_pumpkinIdx]);
         }
+        drawBillboard(dc, cx, low, anim);
+
         if (night) {
             // Sitting on the right-hand edge of his roof, legs over the side.
             drawRunnerSitting(dc, left + idx * pitch + bw - 3, roofs[idx]);
@@ -945,11 +1146,15 @@ class NightCityView extends WatchUi.WatchFace {
     // One skyline building from x0, width bw, flat roof at y "roof" down to the street.
     // style: 0 flat + antenna, 1 stepped setback, 2 slanted roof, 3 spire, 4 water tank.
     // The runner always stands at "roof", so every shape keeps a walkable top there.
-    // night: scattered windows lit in warm and neon colours. bare: skip the rooftop
-    // extras (this roof carries the 10K sign).
+    //   night:   scattered windows lit in warm and neon colours
+    //   bare:    skip the rooftop extras (a sign or pumpkin sits on this roof)
+    //   winFrac: share of windows still lit (low battery blackout), 1.0 = all
+    //   tipOn:   antenna / spire tip light on (blinks with your heart rate on wrist raise)
+    //   streak:  if above 0, this is the streak tower: a mast with that many lights
     function drawBuilding(dc as Graphics.Dc, x0 as Number, bw as Number, roof as Number,
                           style as Number, edge as Number, windows as Number,
-                          night as Boolean, bare as Boolean) as Void {
+                          night as Boolean, bare as Boolean, winFrac as Float,
+                          tipOn as Boolean, streak as Number) as Void {
         var x1 = x0 + bw;
         var xm = x0 + bw / 2;
         var b = CITY_BASE;
@@ -965,17 +1170,21 @@ class NightCityView extends WatchUi.WatchFace {
         dc.setColor(_cSky, Graphics.COLOR_TRANSPARENT);
         dc.fillPolygon(pts);
 
-        // Windows: a grid of tiny lights. At night some are lit at random (the same
-        // ones all night, so nothing flickers), in amber, primary or accent neon.
+        // Windows: a grid of tiny lights. Which ones are lit (at night, or when the battery is
+        // low) is picked by a fixed pattern, so nothing flickers between redraws.
         var nightColors = [COLOR_LAMP, _cPri, _cAcc];
+        var limit = (winFrac * 16).toNumber();               // lit windows, out of every 16
+        if (night) {
+            limit = NIGHT_LIT_OF_16 * limit / 16;
+        }
         dc.setColor(windows, Graphics.COLOR_TRANSPARENT);
         for (var wy = roof + 8; wy < b - 2 && wy < roof + 32; wy += 4) {
             for (var wx = x0 + 3; wx < x1 - 2; wx += 4) {
+                var hsh = ((wx * 73856093) ^ (wy * 19349663) ^ (_cityDay * 83492791)) & 0x7FFFFFFF;
+                if ((hsh >> 5) % 16 >= limit) {
+                    continue;
+                }
                 if (night) {
-                    var hsh = ((wx * 73856093) ^ (wy * 19349663) ^ (_cityDay * 83492791)) & 0x7FFFFFFF;
-                    if ((hsh >> 5) % 16 >= NIGHT_LIT_OF_16) {
-                        continue;
-                    }
                     dc.setColor(nightColors[(hsh >> 9) % 3], Graphics.COLOR_TRANSPARENT);
                 }
                 dc.fillRectangle(wx, wy, 2, 1);
@@ -988,16 +1197,24 @@ class NightCityView extends WatchUi.WatchFace {
         for (var k = 0; k < pts.size() - 1; k++) {
             dc.drawLine(pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1]);
         }
+        if (streak > 0) {
+            drawStreakMast(dc, xm, roof, streak);
+            return;
+        }
         if (bare) {
             return;
         }
         // Rooftop extras.
+        var tip = tipOn ? edge : blend(edge, 0x000000, 0.75);
         if (style == 0) {        // antenna with a tip light
             dc.drawLine(x1 - 4, roof, x1 - 4, roof - 7);
+            dc.setColor(tip, Graphics.COLOR_TRANSPARENT);
             dc.fillRectangle(x1 - 5, roof - 9, 3, 2);
-        } else if (style == 3) { // spire
+        } else if (style == 3) { // spire with a tip light
             dc.drawLine(xm - 3, roof, xm, roof - 10);
             dc.drawLine(xm, roof - 10, xm + 3, roof);
+            dc.setColor(tip, Graphics.COLOR_TRANSPARENT);
+            dc.fillRectangle(xm - 1, roof - 12, 2, 2);
         } else if (style == 4) { // water tank on little legs
             dc.drawRectangle(x0 + 2, roof - 6, 6, 4);
             dc.drawLine(x0 + 3, roof - 2, x0 + 3, roof);
@@ -1005,33 +1222,223 @@ class NightCityView extends WatchUi.WatchFace {
         }
     }
 
-    // Night mode: a small crescent moon in the sky above the city.
-    function drawMoon(dc as Graphics.Dc, cx as Number) as Void {
-        var mx = cx + MOON_DX;
+    // Streak tower: a mast with one light per day in a row at 10,000+ steps.
+    function drawStreakMast(dc as Graphics.Dc, xm as Number, roof as Number, n as Number) as Void {
+        dc.setPenWidth(1);
+        dc.setColor(blend(_cPri, 0x000000, 0.5), Graphics.COLOR_TRANSPARENT);
+        dc.drawLine(xm, roof, xm, roof - 4 - 3 * n);
+        for (var k = 0; k < n; k++) {
+            dc.setColor((k % 2 == 0) ? _cPri : _cAcc, Graphics.COLOR_TRANSPARENT);
+            dc.fillRectangle(xm - 1, roof - 5 - 3 * k, 3, 2);
+        }
+    }
+
+    // First hour after waking: a soft dawn glow rising behind the skyline, fading out.
+    function drawSunrise(dc as Graphics.Dc, cx as Number, strength as Float) as Void {
+        dc.setPenWidth(2);
+        for (var y = SUNRISE_TOP; y < CITY_BASE; y += 2) {
+            var t = (y - SUNRISE_TOP).toFloat() / (CITY_BASE - SUNRISE_TOP);
+            dc.setColor(blend(COLOR_BG, COLOR_DAWN, t * 0.55 * strength), Graphics.COLOR_TRANSPARENT);
+            dc.drawLine(cx - 150, y, cx + 150, y);
+        }
+        dc.setPenWidth(1);
+    }
+
+    // Night mode: the moon in tonight's real phase (a thin crescent to full).
+    function drawMoon(dc as Graphics.Dc, mx as Number) as Void {
+        var p = _moonPhase;
+        var lit = (p < 0.5) ? p * 2.0 : (1.0 - p) * 2.0;           // 0 new ... 1 full
         dc.setColor(blend(COLOR_MOON, 0x000000, 0.8), Graphics.COLOR_TRANSPARENT);
         dc.fillCircle(mx, MOON_Y, MOON_R + 3);                      // faint halo
+        if (lit < 0.08) {                                           // new moon: just a faint ring
+            dc.setPenWidth(1);
+            dc.setColor(blend(COLOR_MOON, 0x000000, 0.55), Graphics.COLOR_TRANSPARENT);
+            dc.drawCircle(mx, MOON_Y, MOON_R);
+            return;
+        }
         dc.setColor(COLOR_MOON, Graphics.COLOR_TRANSPARENT);
         dc.fillCircle(mx, MOON_Y, MOON_R);
-        dc.setColor(COLOR_BG, Graphics.COLOR_TRANSPARENT);          // bite out the crescent
-        dc.fillCircle(mx + 4, MOON_Y - 3, MOON_R);
+        if (lit < 0.97) {
+            // A shadow disc slides off the moon as it fills: waxing lights the right side.
+            var off = (2 * MOON_R * lit).toNumber();
+            dc.setColor(COLOR_BG, Graphics.COLOR_TRANSPARENT);
+            dc.fillCircle((p < 0.5) ? mx - off : mx + off, MOON_Y, MOON_R);
+        }
+    }
+
+    // New Year's Eve (from 20:00) to 01:00: fireworks bursting over the city.
+    function drawFireworks(dc as Graphics.Dc, cx as Number, now as Number) as Void {
+        var bursts = [[cx - 62, 310, _cAcc], [cx + 28, 306, _cPri], [cx - 16, 318, COLOR_LAMP]];
+        var phase = now / 200;
+        dc.setPenWidth(1);
+        for (var i = 0; i < bursts.size(); i++) {
+            var bx = bursts[i][0];
+            var by = bursts[i][1];
+            var r = 4 + ((phase + i) % 4) * 2;
+            dc.setColor(bursts[i][2], Graphics.COLOR_TRANSPARENT);
+            for (var k = 0; k < 8; k++) {
+                var a = k * Math.PI / 4;
+                var c = Math.cos(a);
+                var sn = Math.sin(a);
+                dc.drawLine(bx + (c * r / 2).toNumber(), by + (sn * r / 2).toNumber(),
+                            bx + (c * r).toNumber(), by + (sn * r).toNumber());
+            }
+        }
+    }
+
+    // Wrist raise: a little neon hover-car zipping across the sky behind the buildings.
+    function drawCar(dc as Graphics.Dc, cx as Number, now as Number) as Void {
+        var t = (now - _glitchStartedAt).toFloat() / WALK_ANIM_MS;
+        if (t < 0.0 || t > 1.0) {
+            return;
+        }
+        var x = cx - CAR_SPAN + (2 * CAR_SPAN * t).toNumber();
+        var y = CAR_Y + (2 * Math.sin(t * 12.0)).toNumber();
+        dc.setPenWidth(1);
+        dc.setColor(blend(_cPri, 0x000000, 0.45), Graphics.COLOR_TRANSPARENT);
+        dc.drawLine(x - 6, y + 4, x + 6, y + 4);                    // underglow
+        dc.setColor(COLOR_BG, Graphics.COLOR_TRANSPARENT);
+        dc.fillRectangle(x - 8, y - 1, 16, 4);                      // body
+        dc.setColor(_cAcc, Graphics.COLOR_TRANSPARENT);
+        dc.drawRectangle(x - 8, y - 1, 16, 4);
+        dc.drawLine(x - 4, y - 1, x - 2, y - 4);                    // cabin
+        dc.drawLine(x - 2, y - 4, x + 3, y - 4);
+        dc.drawLine(x + 3, y - 4, x + 5, y - 1);
+        dc.setColor(COLOR_LAMP, Graphics.COLOR_TRANSPARENT);
+        dc.fillRectangle(x + 8, y, 2, 2);                           // headlight
+        dc.setColor(blend(COLOR_LAMP, 0x000000, 0.6), Graphics.COLOR_TRANSPARENT);
+        dc.drawLine(x + 10, y + 1, x + 18, y + 2);                  // beam
+    }
+
+    // Snow on every rooftop (snowy weather, and all of December).
+    function drawSnowCaps(dc as Graphics.Dc, left as Number, pitch as Number, bw as Number) as Void {
+        dc.setPenWidth(2);
+        dc.setColor(COLOR_SNOW, Graphics.COLOR_TRANSPARENT);
+        for (var i = 0; i < WALK_DASHES; i++) {
+            var x0 = left + i * pitch;
+            var x1 = x0 + bw;
+            var roof = _roofs[i];
+            var style = _styles[i];
+            if (style == 1) {
+                dc.drawLine(x0 + 3, roof - 1, x1 - 3, roof - 1);
+                dc.drawLine(x0, roof + 5, x0 + 3, roof + 5);
+                dc.drawLine(x1 - 3, roof + 5, x1, roof + 5);
+            } else if (style == 2) {
+                dc.drawLine(x0, roof + 3, x1, roof - 1);
+            } else {
+                dc.drawLine(x0, roof - 1, x1, roof - 1);
+            }
+        }
+        dc.setPenWidth(1);
+    }
+
+    // Rain: thin slanted streaks falling through the city (they move on every redraw).
+    function drawRain(dc as Graphics.Dc, left as Number, right as Number, now as Number) as Void {
+        var span = right - left + 20;
+        var t = now / 40;
+        dc.setPenWidth(1);
+        dc.setColor(blend(_cPri, 0x000000, 0.45), Graphics.COLOR_TRANSPARENT);
+        for (var i = 0; i < RAIN_DROPS; i++) {
+            var x = left - 10 + (i * 37) % span;
+            var y = SUNRISE_TOP + (i * 53 + t * 7) % (CITY_BASE - SUNRISE_TOP);
+            dc.drawLine(x, y, x - 2, y + 6);
+        }
+    }
+
+    // Snowfall: small flakes drifting down.
+    function drawSnowfall(dc as Graphics.Dc, left as Number, right as Number, now as Number) as Void {
+        var span = right - left + 20;
+        var t = now / 60;
+        dc.setColor(blend(COLOR_SNOW, 0x000000, 0.25), Graphics.COLOR_TRANSPARENT);
+        for (var i = 0; i < RAIN_DROPS; i++) {
+            var x = left - 10 + (i * 41 + (t / 4 + i) % 5) % span;
+            var y = SUNRISE_TOP + (i * 29 + t * 2) % (CITY_BASE - SUNRISE_TOP);
+            dc.fillRectangle(x, y, 2, 2);
+        }
+    }
+
+    // Fog: a few drifting grey bands across the lower city.
+    function drawFog(dc as Graphics.Dc, left as Number, right as Number) as Void {
+        dc.setPenWidth(2);
+        dc.setColor(COLOR_FOG, Graphics.COLOR_TRANSPARENT);
+        for (var k = 0; k < 3; k++) {
+            var y = 352 + k * 12;
+            for (var x = left - 20 + k * 5; x < right + 20; x += 14) {
+                dc.drawLine(x, y, x + 9, y);
+            }
+        }
+        dc.setPenWidth(1);
     }
 
     // 10,000 steps reached: a neon "10K" sign on a pole above the tallest roof.
     function drawGoalSign(dc as Graphics.Dc, xm as Number, roof as Number) as Void {
-        var w = dc.getTextWidthInPixels("10K", _fontSmall) + 8;
-        var top = roof - 23;
+        drawRoofSign(dc, xm, xm, roof, "10K", true);
+    }
+
+    // A neon sign board centred on sx, on a pole at x "pole" rising from the roof.
+    // "on" false draws the tube dimmed (for flickering).
+    function drawRoofSign(dc as Graphics.Dc, sx as Number, pole as Number, roof as Number,
+                          text as String, on as Boolean) as Void {
+        var w = dc.getTextWidthInPixels(text, _fontSmall) + 8;
         var h = 16;
+        var top = roof - 23;
+        var tube = on ? _cAcc : blend(_cAcc, 0x000000, 0.7);
         dc.setPenWidth(1);
-        dc.setColor(_cAcc, Graphics.COLOR_TRANSPARENT);
-        dc.drawLine(xm, roof, xm, top + h);                         // pole
+        dc.setColor(tube, Graphics.COLOR_TRANSPARENT);
+        dc.drawLine(pole, roof, pole, top + h);                     // pole
         dc.setColor(COLOR_BG, Graphics.COLOR_TRANSPARENT);
-        dc.fillRectangle(xm - w / 2, top, w, h);                    // sign board
-        dc.setColor(blend(_cAcc, 0x000000, 0.5), Graphics.COLOR_TRANSPARENT);
-        dc.drawRectangle(xm - w / 2 - 1, top - 1, w + 2, h + 2);    // glow
-        dc.setColor(_cAcc, Graphics.COLOR_TRANSPARENT);
-        dc.drawRectangle(xm - w / 2, top, w, h);                    // neon tube
-        dc.setColor(_cPri, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(xm, top + h / 2, _fontSmall, "10K",
+        dc.fillRectangle(sx - w / 2, top, w, h);                    // sign board
+        dc.setColor(blend(tube, 0x000000, 0.5), Graphics.COLOR_TRANSPARENT);
+        dc.drawRectangle(sx - w / 2 - 1, top - 1, w + 2, h + 2);    // glow
+        dc.setColor(tube, Graphics.COLOR_TRANSPARENT);
+        dc.drawRectangle(sx - w / 2, top, w, h);                    // neon tube
+        dc.setColor(on ? _cPri : blend(_cPri, 0x000000, 0.6), Graphics.COLOR_TRANSPARENT);
+        dc.drawText(sx, top + h / 2, _fontSmall, text,
+            Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+    }
+
+    // Halloween: a little pumpkin on a roof.
+    function drawPumpkin(dc as Graphics.Dc, xm as Number, roof as Number) as Void {
+        dc.setColor(0xFF7A1A, Graphics.COLOR_TRANSPARENT);
+        dc.fillCircle(xm, roof - 4, 4);
+        dc.setColor(0x3AC24A, Graphics.COLOR_TRANSPARENT);
+        dc.setPenWidth(1);
+        dc.drawLine(xm, roof - 8, xm + 1, roof - 10);
+        dc.setColor(COLOR_BG, Graphics.COLOR_TRANSPARENT);
+        dc.fillRectangle(xm - 2, roof - 5, 1, 1);                   // carved eyes
+        dc.fillRectangle(xm + 1, roof - 5, 1, 1);
+    }
+
+    // A neon billboard across the building fronts, cycling every 3 seconds between
+    // messages waiting, heart rate and whether an alarm is set. With the battery under 15%
+    // it shows a flickering "LOW PWR" instead.
+    function drawBillboard(dc as Graphics.Dc, cx as Number, low as Boolean, anim as Boolean) as Void {
+        var item = (System.getClockTime().sec / BILLBOARD_SEC) % 3;
+        var text;
+        var on = true;
+        if (low) {
+            text = "LOW PWR";
+            on = !anim || rnd(3) != 0;
+        } else if (item == 0) {
+            text = "MSG " + _notifs;
+        } else if (item == 1) {
+            text = "HR " + ((_hr == null) ? "--" : _hr.toString());
+        } else {
+            text = "ALM " + ((_alarms > 0) ? "ON" : "OFF");
+        }
+        var w = dc.getTextWidthInPixels(text, _fontSmall) + 8;
+        var h = 16;
+        var top = BILLBOARD_Y - h / 2;
+        var tube = on ? _cAcc : blend(_cAcc, 0x000000, 0.7);
+        dc.setPenWidth(1);
+        dc.setColor(COLOR_BG, Graphics.COLOR_TRANSPARENT);
+        dc.fillRectangle(cx - w / 2, top, w, h);
+        dc.setColor(blend(tube, 0x000000, 0.5), Graphics.COLOR_TRANSPARENT);
+        dc.drawRectangle(cx - w / 2 - 1, top - 1, w + 2, h + 2);
+        dc.setColor(tube, Graphics.COLOR_TRANSPARENT);
+        dc.drawRectangle(cx - w / 2, top, w, h);
+        dc.setColor(low ? (on ? _cAcc : blend(_cAcc, 0x000000, 0.6)) : _cPri, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(cx, BILLBOARD_Y, _fontSmall, text,
             Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 
@@ -1054,6 +1461,18 @@ class NightCityView extends WatchUi.WatchFace {
         dc.drawLine(x, hipY, x + 5, hipY);                          // near leg: thigh...
         dc.drawLine(x + 5, hipY, x + 6, hipY + 7);                  // ...and shin
         dc.drawLine(shX, shY + 1, shX + 4, shY + 6);                // arm resting on knee
+        drawHeadband(dc, shX + 1, shY - 5);
+    }
+
+    // Worked out today: a neon headband round the runner's head at (hx, hy).
+    function drawHeadband(dc as Graphics.Dc, hx as Number, hy as Number) as Void {
+        if (!_workout) {
+            return;
+        }
+        dc.setPenWidth(1);
+        dc.setColor(_cAcc, Graphics.COLOR_TRANSPARENT);
+        dc.drawLine(hx - 3, hy - 1, hx + 3, hy - 1);
+        dc.drawLine(hx - 3, hy - 1, hx - 6, hy + 1);                // tails flying behind
     }
 
     // Seconds: a small bright dot that ticks round the outer rim once a minute.
@@ -1099,14 +1518,16 @@ class NightCityView extends WatchUi.WatchFace {
         var shX = x + lean;    var shY = feetY - 20 + bob;
 
         // A few short speed lines behind him (only while running).
+        // Worked out today: the lines become a longer neon trail in the accent colour.
         if (frame >= 0 && frame < 4) {
             dc.setPenWidth(1);
-            dc.setColor(_cFar, Graphics.COLOR_TRANSPARENT);
+            dc.setColor(_workout ? _cAcc : _cFar, Graphics.COLOR_TRANSPARENT);
             var lens = [[11, 16, 9], [15, 10, 16], [12, 17, 11], [16, 11, 14]][frame];
+            var extra = _workout ? 8 : 0;
             for (var i = 0; i < 3; i++) {
                 var ly = feetY - 18 + i * 5 + bob;
                 var lx = x - 9 - i;
-                dc.drawLine(lx - lens[i], ly, lx, ly);
+                dc.drawLine(lx - lens[i] - extra, ly, lx, ly);
             }
         }
 
@@ -1122,6 +1543,7 @@ class NightCityView extends WatchUi.WatchFace {
         dc.setPenWidth(2);
         drawLimb(dc, hipX, hipY, nearLeg);
         drawLimb(dc, shX, shY, nearArm);
+        drawHeadband(dc, shX + 3, shY - 5);
     }
 
     // One two-part limb from (x, y): to the joint, then to the end.

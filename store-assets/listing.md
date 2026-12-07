@@ -32,6 +32,18 @@ The skyline changes daily: new roof heights and building shapes every morning.
 COLOUR THEMES
 Cyan / Magenta, Acid Green / Orange, Gold / Purple or Blood Red / White.
 
+LIVE CITY
+- Weather: rain, snow or fog falls over the skyline when it's happening where you are
+- The moon shows tonight's real phase
+- An orange sunrise glow for the first hour after you wake
+- Below 15% battery the city goes dark and the billboard flashes LOW PWR
+- A roadside billboard cycles your messages, heart rate and alarm
+- Rooftop antennas blink with your heartbeat
+- A flying car crosses the sky when you raise your wrist
+- After a hard workout, the runner wears a glowing headband and leaves a neon trail
+- A streak tower grows one light for every day in a row you hit 10,000 steps
+- Seasonal touches: snow in December, fireworks on New Year's Eve, a pumpkin on Halloween
+
 ALSO ON THE FACE
 - Big, tall 24-hour time with a chromatic neon edge and a short glitch on every wrist raise
 - A seconds dot ticking around the rim while your wrist is up
@@ -42,7 +54,7 @@ ALWAYS-ON MODE
 When your wrist is down, DAYBURN shows only the time, the bedtime countdown and battery in dim colours on black. It uses under 1% of screen brightness and shifts position every minute to protect your AMOLED screen.
 
 SETUP
-Bedtime is 21:00 and wake-up is 04:00 to start with. Change them in 30-minute steps, and pick your colour theme:
+Bedtime is 21:00 and wake-up is 04:00 to start with. Change them in 30-minute steps, and pick your colour theme and glitch strength:
 - On the watch: hold the watch face (or hold UP), then pick Watch Face, DAYBURN, Customize
 - Or in the Garmin Connect app / Connect IQ app under DAYBURN's settings
 You can also switch on "Use profile times" to use the sleep times from your watch's user profile.
@@ -57,6 +69,11 @@ PERMISSIONS
 - A new skyline every day
 - Four colour themes (Customize on the watch, or in the Connect IQ app)
 - Seconds dot on the rim while your wrist is up
+- Live weather over the city, real moon phase and a sunrise glow
+- Billboard with messages, heart rate and alarm; LOW PWR blackout below 15% battery
+- Heartbeat antennas, flying car, workout headband and trail, 10K streak tower
+- Seasonal touches (December snow, New Year fireworks, Halloween pumpkin)
+- Glitch strength setting: Off, Subtle or Full
 
 ## Screenshots (in this folder)
 1. screen_1.jpg: 10,000 steps reached, 10K sign
