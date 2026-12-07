@@ -25,7 +25,7 @@ d.polygon(poly, fill=(42, 15, 51))
 d.line([(px + 3, py) for px, py in pts], fill=(255, 43, 214), width=3)
 d.line(pts, fill=(34, 230, 255), width=3)
 # two round screenshots on the right
-for i, (name, cx) in enumerate([("screenshot_1_morning.png", 1000), ("screenshot_2_evening.png", 1290)]):
+for i, (name, cx) in enumerate([("screenshot_1_10k.png", 1000), ("screenshot_2_night.png", 1290)]):
     s = Image.open(os.path.join(A, name)).convert("RGB").resize((300, 300), Image.LANCZOS)
     m = Image.new("L", (300, 300), 0); ImageDraw.Draw(m).ellipse([0, 0, 299, 299], fill=255)
     img.paste(s, (cx - 150, 190 if i == 0 else 230), m)

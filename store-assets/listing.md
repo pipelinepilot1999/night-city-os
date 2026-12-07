@@ -20,8 +20,21 @@ A big readout under the time shows how long until bed, for example "BED IN 6H 40
 THE ROOFTOP CITY
 Ten neon buildings rise along the bottom of the screen, one for every 1,000 steps. They light up magenta, then violet, blue and cyan as you head for 10,000. When you raise your wrist, a tiny runner sprints across the rooftops to where your step count is.
 
+NIGHT MODE
+From one hour before bedtime, the city goes to sleep: windows light up in amber and neon, a crescent moon rises, and the runner sits on the edge of his roof.
+
+10K CELEBRATION
+Reach 10,000 steps and a neon "10K" sign appears on the tallest building, and the runner does two victory jumps when you raise your wrist.
+
+A NEW CITY EVERY DAY
+The skyline changes daily: new roof heights and building shapes every morning.
+
+COLOUR THEMES
+Cyan / Magenta, Acid Green / Orange, Gold / Purple or Blood Red / White.
+
 ALSO ON THE FACE
 - Big, tall 24-hour time with a chromatic neon edge and a short glitch on every wrist raise
+- A seconds dot ticking around the rim while your wrist is up
 - Date and battery (battery turns magenta below 20%)
 - Faint scanlines
 
@@ -29,7 +42,7 @@ ALWAYS-ON MODE
 When your wrist is down, DAYBURN shows only the time, the bedtime countdown and battery in dim colours on black. It uses under 1% of screen brightness and shifts position every minute to protect your AMOLED screen.
 
 SETUP
-Bedtime is 21:00 and wake-up is 04:00 to start with. Change them in 30-minute steps:
+Bedtime is 21:00 and wake-up is 04:00 to start with. Change them in 30-minute steps, and pick your colour theme:
 - On the watch: hold the watch face (or hold UP), then pick Watch Face, DAYBURN, Customize
 - Or in the Garmin Connect app / Connect IQ app under DAYBURN's settings
 You can also switch on "Use profile times" to use the sleep times from your watch's user profile.
@@ -38,16 +51,21 @@ PERMISSIONS
 - User profile: used only when "Use profile times" is on, to read your bedtime and wake time. Nothing leaves your watch.
 
 ## What's new (version 1.1.0)
+- Fixed: the face could crash and show the Connect IQ logo when coming back to the watch face
 - New rooftop city: 10 buildings, one per 1,000 steps, with a runner that hops across the roofs when you raise your wrist
-- Bedtime and wake-up settings (default 21:00 / 04:00), editable right on the watch under Customize or in the Connect IQ app
-- Bigger, taller clock and a larger BED IN countdown under the time
-- Heart line and old skyline replaced by the rooftop city
-- Faster, smaller release build
+- Night mode from one hour before bedtime: lit windows, a moon, and the runner resting on a roof
+- 10K celebration: neon sign and victory jumps at 10,000 steps
+- A new skyline every day
+- Four colour themes
+- Seconds dot on the rim while your wrist is up
+- Bedtime and wake-up settings (default 21:00 / 04:00), editable on the watch under Customize or in the Connect IQ app
+- Bigger, taller clock and a larger BED IN countdown
 
 ## Screenshots (in this folder)
-1. screenshot_1_morning.png: morning, 10H 45M left, 7,240 steps
-2. screenshot_2_evening.png: 38 minutes before bed (magenta), 10,000+ steps
-3. screenshot_3_always_on.png: always-on mode
+1. screen_1.jpg: 10,000 steps reached, 10K sign
+2. screen_2.jpg: night mode, moon and lit windows
+3. screen_3.jpg: Acid Green / Orange theme
+4. screen_4.jpg: Gold / Purple theme
 
 ## Package
 bin/DAYBURN.iq (built with: monkeyc -e -r -f monkey.jungle -o bin/DAYBURN.iq -y <developer key>)
